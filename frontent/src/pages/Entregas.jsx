@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { Eye, PackageCheck, RotateCcw } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Download, Eye, PackageCheck, RotateCcw } from 'lucide-react'
+import * as XLSX from 'xlsx'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
 
@@ -11,6 +12,25 @@ function ahoraLocal() {
   const d = new Date()
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// Primer y último día del mes en curso (para el período por defecto del export).
+function periodoPorDefecto() {
+  const h = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const ultimo = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate()
+  const mm = pad(h.getMonth() + 1)
+  return {
+    desde: `${h.getFullYear()}-${mm}-01`,
+    hasta: `${h.getFullYear()}-${mm}-${pad(ultimo)}`,
+  }
+}
+
+function formatearFecha(valor) {
+  if (!valor) return ''
+  const d = new Date(valor)
+  if (Number.isNaN(d.getTime())) return String(valor)
+  return d.toLocaleString()
 }
 
 export default function Entregas({ modo = 'entregas' }) {
@@ -43,6 +63,11 @@ export default function Entregas({ modo = 'entregas' }) {
   const [recepcionUbicaciones, setRecepcionUbicaciones] = useState({})
   const [tecnicoDetalle, setTecnicoDetalle] = useState(null)
 
+  const [exportModalAbierto, setExportModalAbierto] = useState(false)
+  const [exportDesde, setExportDesde] = useState('')
+  const [exportHasta, setExportHasta] = useState('')
+  const [exportError, setExportError] = useState('')
+
   function cargar() {
     if (esPorTecnico) {
       api.get('/entregas/tecnicos').then(setTecnicos).catch((err) => setError(err.message))
@@ -58,6 +83,22 @@ export default function Entregas({ modo = 'entregas' }) {
       api.get('/usuarios/tecnicos').then(setTecnicosForm).catch(() => setTecnicosForm([]))
     }
   }, [esPorTecnico])
+
+  // Entregas del período elegido en el modal de export (por fecha de entrega).
+  const rangoValido = Boolean(exportDesde && exportHasta && exportDesde <= exportHasta)
+  const entregasDelPeriodo = useMemo(() => {
+    if (!rangoValido) return []
+    const inicio = new Date(`${exportDesde}T00:00:00`)
+    const fin = new Date(`${exportHasta}T23:59:59.999`)
+    return entregas.filter((e) => {
+      const f = new Date(e.fechaEntrega)
+      return !Number.isNaN(f.getTime()) && f >= inicio && f <= fin
+    })
+  }, [entregas, exportDesde, exportHasta, rangoValido])
+  const otExportar = entregasDelPeriodo.reduce(
+    (n, e) => n + (e.detalles?.length || 0),
+    0,
+  )
 
   function abrir() {
     setForm({ fecha: ahoraLocal(), observacion: '', tecnicoId: '', filas: [] })
@@ -86,6 +127,67 @@ export default function Entregas({ modo = 'entregas' }) {
 
   function cerrar() {
     setFormAbierto(false)
+  }
+
+  function abrirExport() {
+    const { desde, hasta } = periodoPorDefecto()
+    setExportDesde(desde)
+    setExportHasta(hasta)
+    setExportError('')
+    setExportModalAbierto(true)
+  }
+
+  function exportarXlsx() {
+    setExportError('')
+    if (!rangoValido) {
+      setExportError('Periodo inválido: la fecha "Desde" debe ser anterior o igual a la "Hasta".')
+      return
+    }
+    const filas = []
+    for (const entrega of entregasDelPeriodo) {
+      for (const d of entrega.detalles || []) {
+        filas.push({
+          'N° Entrega': entrega.id,
+          'Fecha entrega': formatearFecha(entrega.fechaEntrega),
+          'Entregada por': `${entrega.entregadoPor?.nombres || ''} ${entrega.entregadoPor?.apellidos || ''}`.trim(),
+          'Observación': entrega.observacion || '',
+          'N° OT': d.ordenTrabajo?.numeroOT ?? '',
+          'Tipo': d.ordenTrabajo?.tipoOT?.nombre || '',
+          'Categoría': d.ordenTrabajo?.categoria?.nombre || '',
+          'Cliente': d.ordenTrabajo?.apellidosNombre || '',
+          'Descripción': d.ordenTrabajo?.descripcion || '',
+          'Técnico': `${d.tecnico?.nombres || ''} ${d.tecnico?.apellidos || ''}`.trim(),
+          'Estado': d.ordenTrabajo?.estado?.nombre || '',
+          'Ubicación': d.ordenTrabajo?.ubicacion || '',
+          'Fecha devolución': formatearFecha(d.fechaDevolucion),
+          'Recibida por': d.recibidoPor
+            ? `${d.recibidoPor.nombres} ${d.recibidoPor.apellidos}`
+            : '',
+          'Pendiente recepción': d.recibible ? 'Sí' : 'No',
+        })
+      }
+    }
+    if (filas.length === 0) {
+      setExportError('No hay OT para exportar en el período seleccionado.')
+      return
+    }
+    try {
+      const wb = XLSX.utils.book_new()
+      const ws = XLSX.utils.json_to_sheet(filas)
+      ws['!cols'] = [
+        { wch: 11 }, { wch: 18 }, { wch: 24 }, { wch: 28 }, { wch: 9 },
+        { wch: 22 }, { wch: 13 }, { wch: 28 }, { wch: 30 }, { wch: 24 },
+        { wch: 13 }, { wch: 24 }, { wch: 18 }, { wch: 24 }, { wch: 13 },
+      ]
+      XLSX.utils.book_append_sheet(wb, ws, 'Entregas')
+      XLSX.writeFile(wb, `entregas_${exportDesde}_a_${exportHasta}.xlsx`)
+      setExportModalAbierto(false)
+      setMensajeOk(
+        `Exportadas ${filas.length} OT de ${entregasDelPeriodo.length} entrega(s) (${exportDesde} a ${exportHasta})`,
+      )
+    } catch (err) {
+      setExportError(err.message || 'No se pudo generar el archivo')
+    }
   }
 
   function toggleOT(id) {
@@ -565,7 +667,19 @@ export default function Entregas({ modo = 'entregas' }) {
 
       <div className="card">
         <div className="toolbar">
-          <button className="btn" type="button" onClick={() => abrir()}>Nueva entrega</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn" type="button" onClick={() => abrir()}>Nueva entrega</button>
+            <button
+              className="btn btn-secundario"
+              type="button"
+              onClick={abrirExport}
+              title="Exportar entregas del período a Excel (.xlsx)"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Download size={15} />
+              Exportar
+            </button>
+          </div>
           <span style={{ color: 'var(--muted)', fontSize: 13 }}>
             {entregas.length} entrega(s)
           </span>
@@ -781,6 +895,76 @@ export default function Entregas({ modo = 'entregas' }) {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {exportModalAbierto && (
+        <Modal
+          titulo="Exportar entregas a Excel"
+          onCerrar={() => setExportModalAbierto(false)}
+          ancho={560}
+        >
+          <div className="formulario">
+            <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 0 }}>
+              Seleccione el período a exportar (por fecha de entrega). El archivo
+              incluye el detalle de cada OT entregada en formato .xlsx.
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
+                <label>DESDE</label>
+                <input
+                  type="date"
+                  value={exportDesde}
+                  onChange={(e) => {
+                    setExportDesde(e.target.value)
+                    setExportError('')
+                  }}
+                />
+              </div>
+              <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
+                <label>HASTA</label>
+                <input
+                  type="date"
+                  value={exportHasta}
+                  onChange={(e) => {
+                    setExportHasta(e.target.value)
+                    setExportError('')
+                  }}
+                />
+              </div>
+            </div>
+
+            <div style={{ color: 'var(--muted)', fontSize: 13 }}>
+              {!rangoValido
+                ? 'Período inválido: "Desde" debe ser anterior o igual a "Hasta".'
+                : otExportar === 0
+                  ? 'No hay entregas en el período seleccionado.'
+                  : `${entregasDelPeriodo.length} entrega(s) · ${otExportar} OT se exportarán`}
+            </div>
+
+            {exportError && <div className="alerta-error">{exportError}</div>}
+
+            <div className="acciones">
+              <button
+                className="btn"
+                type="button"
+                onClick={exportarXlsx}
+                disabled={!rangoValido || otExportar === 0}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <Download size={15} />
+                Exportar .xlsx
+              </button>
+              <button
+                className="btn btn-secundario"
+                type="button"
+                onClick={() => setExportModalAbierto(false)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </>
