@@ -691,11 +691,13 @@ export default function CentroTrabajo() {
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [orden, setOrden] = useState('reciente')
-  const [vista, setVista] = useState<'lista' | 'fichas'>('lista')
-  const [colapsados, setColapsados] = useState<Set<string>>(new Set())
+  const [vista, setVista] = useState<'lista' | 'fichas'>('fichas')
+  // Por defecto los grupos de entrega arrancan OCULTOS: solo se despliegan
+  // los que el técnico abre explícitamente (Set de claves expandidas).
+  const [expandidos, setExpandidos] = useState<Set<string>>(new Set())
 
   function alternarGrupo(clave: string) {
-    setColapsados((prev) => {
+    setExpandidos((prev) => {
       const sig = new Set(prev)
       if (sig.has(clave)) sig.delete(clave)
       else sig.add(clave)
@@ -1023,7 +1025,7 @@ export default function CentroTrabajo() {
             {visibles.length > 0 && vista === 'lista' && (
               <div className="overflow-hidden rounded-xl border border-[#E4E8EE] bg-white">
                 {grupos.map((g) => {
-                  const oculto = colapsados.has(g.clave)
+                  const oculto = !expandidos.has(g.clave)
                   return (
                     <div key={g.clave}>
                       <EncabezadoGrupo
@@ -1096,7 +1098,7 @@ export default function CentroTrabajo() {
             {visibles.length > 0 && vista === 'fichas' && (
               <div className="space-y-4">
                 {grupos.map((g) => {
-                  const oculto = colapsados.has(g.clave)
+                  const oculto = !expandidos.has(g.clave)
                   return (
                     <div key={g.clave} className="space-y-2.5">
                       <EncabezadoGrupo
