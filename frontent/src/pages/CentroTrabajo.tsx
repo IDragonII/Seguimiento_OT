@@ -1017,9 +1017,8 @@ export default function CentroTrabajo() {
                             </div>
                           </div>
                           <BadgeEstado estado={estado} />
-                          <div className="min-w-[130px] flex-1 truncate text-xs text-[#55657A]">
-                            <span className="font-medium text-[#718096]">Ubicación: </span>
-                            {ot?.ubicacion || '—'}
+                          <div className="flex min-w-[130px] flex-1 items-center truncate text-xs text-[#55657A]">
+                            <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
                           </div>
                           <div className="text-right text-[11px] leading-relaxed text-[#718096]">
                             Entrega:{' '}
@@ -1089,8 +1088,7 @@ export default function CentroTrabajo() {
                             />
                             <div className="space-y-1 text-xs text-[#55657A]">
                               <div className="truncate">
-                                <span className="font-medium text-[#718096]">Ubicación: </span>
-                                {ot?.ubicacion || '—'}
+                                <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
                               </div>
                               <div>
                                 Entrega:{' '}
