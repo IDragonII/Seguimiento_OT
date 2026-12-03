@@ -84,6 +84,30 @@ public class EntregaController {
     }
 
     /**
+     * Corrige la fecha de una entrega (solo ADMIN, sin registro en historial).
+     * Única validación: la fecha es obligatoria.
+     */
+    @PutMapping("/{id}/fecha")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> actualizarFecha(@PathVariable Long id, @RequestBody FechaRequest request) {
+        if (request == null || request.getFecha() == null) {
+            return ResponseEntity.badRequest().body(Map.of("mensaje", "La fecha es obligatoria"));
+        }
+        Entrega entrega = entregaRepository.findById(id).orElse(null);
+        if (entrega == null) {
+            return ResponseEntity.notFound().build();
+        }
+        entrega.setFechaEntrega(request.getFecha());
+        entregaRepository.save(entrega);
+
+        Map<String, Object> respuesta = new HashMap<>();
+        respuesta.put("mensaje", "Fecha de entrega actualizada");
+        respuesta.put("id", entrega.getId());
+        respuesta.put("fechaEntrega", entrega.getFechaEntrega());
+        return ResponseEntity.ok(respuesta);
+    }
+
+    /**
      * Marca qué detalles son la entrega vigente de su OT (el último creado) y
      * todavía recepcionables. Una OT reentregada deja sus entregas anteriores sin
      * acción de recepción, aunque su estado global vuelva a ENTREGADO.
@@ -477,5 +501,12 @@ public class EntregaController {
         public void setObservacion(String observacion) { this.observacion = observacion; }
         public Map<Long, String> getUbicaciones() { return ubicaciones; }
         public void setUbicaciones(Map<Long, String> ubicaciones) { this.ubicaciones = ubicaciones; }
+    }
+
+    public static class FechaRequest {
+        private LocalDateTime fecha;
+
+        public LocalDateTime getFecha() { return fecha; }
+        public void setFecha(LocalDateTime fecha) { this.fecha = fecha; }
     }
 }

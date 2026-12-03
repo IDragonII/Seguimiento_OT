@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Eye, PackageCheck, RotateCcw } from 'lucide-react'
+import { Download, Eye, Pencil, PackageCheck, RotateCcw } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
@@ -31,6 +31,15 @@ function formatearFecha(valor) {
   const d = new Date(valor)
   if (Number.isNaN(d.getTime())) return String(valor)
   return d.toLocaleString()
+}
+
+// ISO → valor de input datetime-local (YYYY-MM-DDTHH:mm en hora local).
+function aDatetimeLocal(valor) {
+  if (!valor) return ''
+  const d = new Date(valor)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 export default function Entregas({ modo = 'entregas' }) {
@@ -67,6 +76,13 @@ export default function Entregas({ modo = 'entregas' }) {
   const [exportDesde, setExportDesde] = useState('')
   const [exportHasta, setExportHasta] = useState('')
   const [exportError, setExportError] = useState('')
+
+  const [editFecha, setEditFecha] = useState(null)
+  const [editFechaValor, setEditFechaValor] = useState('')
+  const [editFechaError, setEditFechaError] = useState('')
+
+  // La edición de fecha está reservada al ADMIN (el backend también lo exige).
+  const esAdmin = api.getUsuario()?.rol === 'ADMIN'
 
   function cargar() {
     if (esPorTecnico) {
@@ -135,6 +151,29 @@ export default function Entregas({ modo = 'entregas' }) {
     setExportHasta(hasta)
     setExportError('')
     setExportModalAbierto(true)
+  }
+
+  function abrirEditFecha(entrega) {
+    setEditFecha(entrega)
+    setEditFechaValor(aDatetimeLocal(entrega.fechaEntrega))
+    setEditFechaError('')
+  }
+
+  async function guardarEditFecha(e) {
+    e.preventDefault()
+    if (!editFechaValor) {
+      setEditFechaError('La fecha es obligatoria')
+      return
+    }
+    const id = editFecha.id
+    try {
+      await api.put(`/entregas/${id}/fecha`, { fecha: editFechaValor })
+      setEditFecha(null)
+      setMensajeOk(`Fecha de la entrega #${id} actualizada`)
+      cargar()
+    } catch (err) {
+      setEditFechaError(err.message)
+    }
   }
 
   function exportarXlsx() {
@@ -714,6 +753,17 @@ export default function Entregas({ modo = 'entregas' }) {
                     <td data-label="Observación">{entrega.observacion || '—'}</td>
                     <td data-label="">
                       <div className="acciones-fila">
+                        {esAdmin && (
+                          <button
+                            type="button"
+                            className="btn-icono"
+                            title="Editar fecha"
+                            aria-label="Editar fecha"
+                            onClick={() => abrirEditFecha(entrega)}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                        )}
                         {tienePendientesRecepcion && (
                           <button
                             type="button"
@@ -965,6 +1015,45 @@ export default function Entregas({ modo = 'entregas' }) {
               </button>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {editFecha && (
+        <Modal
+          titulo={`Editar fecha — entrega #${editFecha.id}`}
+          onCerrar={() => setEditFecha(null)}
+          ancho={480}
+        >
+          <form className="formulario" onSubmit={guardarEditFecha}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
+              <label>FECHA DE ENTREGA</label>
+              <input
+                type="datetime-local"
+                value={editFechaValor}
+                onChange={(e) => {
+                  setEditFechaValor(e.target.value)
+                  setEditFechaError('')
+                }}
+              />
+            </div>
+            <div style={{ color: 'var(--muted)', fontSize: 13 }}>
+              Corrige la fecha con la que se registró la entrega. No se modifica
+              el historial de las OT.
+            </div>
+
+            {editFechaError && <div className="alerta-error">{editFechaError}</div>}
+
+            <div className="acciones">
+              <button className="btn" type="submit">Guardar fecha</button>
+              <button
+                className="btn btn-secundario"
+                type="button"
+                onClick={() => setEditFecha(null)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
     </>
