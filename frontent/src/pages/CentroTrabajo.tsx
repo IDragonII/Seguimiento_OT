@@ -69,11 +69,10 @@ interface MovHistorial {
   estadoNuevo?: { nombre?: string } | null
 }
 
-type Categoria = 'poder' | 'solicitadas' | 'historial'
+type Categoria = 'poder' | 'historial'
 
 const CATEGORIAS: { key: Categoria; nombre: string }[] = [
   { key: 'poder', nombre: 'En mi poder' },
-  { key: 'solicitadas', nombre: 'Devoluciones solicitadas' },
   { key: 'historial', nombre: 'Historial' },
 ]
 
@@ -87,9 +86,13 @@ const ACCIONES: Record<string, string> = {
   ALERTA_VENCIMIENTO: 'Alerta de vencimiento',
 }
 
+/**
+ * Solo 2 categorías: en poder del técnico, o fuera de él (historial).
+ * El historial es completo: OT recibidas por administración Y devoluciones
+ * solicitadas aún pendientes de recepción.
+ */
 function categoriaDe(d: DetalleMisOT): Categoria {
-  if (d.recibidoPor) return 'historial'
-  if (d.fechaDevolucion) return 'solicitadas'
+  if (d.recibidoPor || d.fechaDevolucion) return 'historial'
   return 'poder'
 }
 
@@ -655,14 +658,17 @@ function Expediente({
               Solicitar devolución
             </button>
           )}
-          {cat === 'solicitadas' && (
-            <p className="text-xs font-medium text-[#9A5B0B]">
-              Solicitud enviada — pendiente de recepción administrativa.
-            </p>
-          )}
           {cat === 'historial' && (
-            <p className="text-xs font-medium text-[#55657A]">
-              Ciclo finalizado — recepción confirmada por la administración.
+            <p
+              className={`text-xs font-medium ${
+                detalle.fechaDevolucion && !detalle.recibidoPor
+                  ? 'text-[#9A5B0B]'
+                  : 'text-[#55657A]'
+              }`}
+            >
+              {detalle.fechaDevolucion && !detalle.recibidoPor
+                ? 'Solicitud enviada — pendiente de recepción administrativa.'
+                : 'Ciclo finalizado — recepción confirmada por la administración.'}
             </p>
           )}
         </div>
@@ -739,6 +745,11 @@ export default function CentroTrabajo() {
 
   const conteo = (cat: Categoria) =>
     items?.filter((d) => categoriaDe(d) === cat).length ?? 0
+
+  // Devoluciones solicitadas aún sin recepción (siguen contándose como
+  // indicador aunque ya no son una pestaña aparte: viven en Historial).
+  const devolucionesPendientes =
+    items?.filter((d) => d.fechaDevolucion && !d.recibidoPor).length ?? 0
 
   const enCategoria = (items ?? []).filter((d) => categoriaDe(d) === categoria)
 
@@ -833,7 +844,7 @@ export default function CentroTrabajo() {
             <Indicador
               id="SOLICITADAS"
               icono={Undo2}
-              valor={conteo('solicitadas')}
+              valor={devolucionesPendientes}
               etiqueta="Devoluciones por recibir"
               color="#D97706"
             />

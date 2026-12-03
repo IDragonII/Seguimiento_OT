@@ -96,12 +96,20 @@
 - **Módulo `mis-ordenes` ya está construido** (sigue la regla de modales):
   `frontent/src/pages/CentroTrabajo.tsx` — **Centro de trabajo del Técnico**
   (bandeja + indicadores + categorías + expediente en `Modal`), TSX + Tailwind:
-  tira de 3 indicadores (total / en poder / devoluciones solicitadas); tabs
-  `En mi poder` → `Devoluciones solicitadas` → `Historial` (clasificación por
-  `recibidoPor` → `fechaDevolucion` → en poder; sin categoría "pendientes de
-  entrega"); toolbar (buscador Nº OT, tipo, estado, rango de fechas, orden,
-  vista lista/fichas); expediente en `Modal` flotante con banda tipo+estado,
-  datos operativos, timeline de movimientos y acciones por estado; solicitud de
+  tira de 3 indicadores (total / en poder / devoluciones por recibir — este
+  último es indicador, **no** pestaña); **2 tabs** `En mi poder` → `Historial`
+  (historial **completo**: recibidas `recibidoPor` + devoluciones solicitadas
+  `fechaDevolucion` aún sin recepción — toda OT fuera del poder del técnico);
+  **agrupación por `entrega.id`** (una entrega registrada = un grupo, con
+  fecha+hora en el encabezado; NO por fecha, para no mezclar 2 entregas del
+  mismo día) con chevron `<`/`>` para plegar cada grupo; por defecto **vista
+  fichas y grupos ocultos**; en fila/ficha se muestra el **nombre del cliente**
+  y la **ubicación como chip interpretado** (`Por entregar` / `Con <técnico>` /
+  texto libre del admin); toolbar (buscador Nº OT, tipo, estado, rango de
+  fechas, orden, vista lista/fichas); expediente en `Modal` flotante con banda
+  tipo+estado, cliente destacado, bloque "Datos clave" (chip de ubicación,
+  técnico, entrega, tiempo), timeline de movimientos y acciones por estado;
+  solicitud de
   devolución en `Modal` de formulario (dos modales nunca apilados: el formulario
   reemplaza al expediente). `GET /api/entregas/mis-ot` devuelve además
   `recibidoPor` (Usuario) para clasificar. En `App.jsx` sale de `RUTAS_MODULO`
