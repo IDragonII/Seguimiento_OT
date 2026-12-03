@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 import {
   CalendarDays,
   ClipboardList,
+  Clock,
   History,
   LayoutGrid,
   List,
+  MapPin,
   PackageCheck,
   Search,
   Undo2,
+  User,
 } from 'lucide-react'
 import { api } from '../api/api'
 import { obtenerAlertas } from '../api/alertasCache'
@@ -124,6 +127,28 @@ function nombreDe(u?: UsuarioRef | null): string | undefined {
   return nombre || u.email
 }
 
+type TonoUbicacion = 'pendiente' | 'tecnico' | 'otro' | 'vacio'
+
+/**
+ * Interpreta el campo `ubicacion` (texto libre que el backend escribe como
+ * "Por entregar", "Con técnico <nombre>" o un texto real al recibir la OT)
+ * para mostrarlo como un chip con sentido, destacando el nombre del técnico.
+ */
+function ubicacionInfo(
+  ubicacion?: string | null,
+  tecnico?: UsuarioRef | null,
+): { texto: string; tono: TonoUbicacion } {
+  const v = (ubicacion || '').trim()
+  if (!v) return { texto: 'Sin ubicación registrada', tono: 'vacio' }
+  if (/^por entregar$/i.test(v)) return { texto: 'Por entregar', tono: 'pendiente' }
+  if (/^con t[eé]cnico/i.test(v)) {
+    const nombre = nombreDe(tecnico)
+    if (nombre) return { texto: `Con ${nombre}`, tono: 'tecnico' }
+    return { texto: v.replace(/^con t[eé]cnico\s*/i, 'Con '), tono: 'tecnico' }
+  }
+  return { texto: v, tono: 'otro' }
+}
+
 function tiempoDesde(iso?: string | null): string | undefined {
   if (!iso) return undefined
   const ms = Date.now() - new Date(iso).getTime()
@@ -212,6 +237,53 @@ function Fila({ label, valor }: { label: string; valor?: string | null }) {
       </dt>
       <dd className="text-right text-sm text-[#18283E]">{valor}</dd>
     </div>
+  )
+}
+
+function Dato({
+  icono: Icono,
+  label,
+  children,
+}: {
+  icono: typeof ClipboardList
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="rounded-lg border border-[#EEF1F5] bg-[#F8FAFC] px-3 py-2">
+      <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#718096]">
+        <Icono size={12} className="shrink-0 text-[#3478C7]" aria-hidden="true" />
+        {label}
+      </div>
+      <div className="mt-1 text-sm font-medium text-[#18283E]">{children}</div>
+    </div>
+  )
+}
+
+function ChipUbicacion({
+  ubicacion,
+  tecnico,
+}: {
+  ubicacion?: string | null
+  tecnico?: UsuarioRef | null
+}) {
+  const info = ubicacionInfo(ubicacion, tecnico)
+  const estilo = {
+    pendiente: { bg: '#FEF3C7', fg: '#9A5B0B' },
+    tecnico: { bg: '#E3EFFC', fg: '#2C6BB5' },
+    otro: { bg: '#E7F5EF', fg: '#1F7A5A' },
+    vacio: { bg: '#EDF1F6', fg: '#718096' },
+  }[info.tono]
+  const Icono = info.tono === 'pendiente' ? Clock : MapPin
+  return (
+    <span
+      data-ubicacion-chip={info.tono}
+      className="inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+      style={{ backgroundColor: estilo.bg, color: estilo.fg }}
+    >
+      <Icono size={12} className="shrink-0" aria-hidden="true" />
+      <span className="truncate">{info.texto}</span>
+    </span>
   )
 }
 
@@ -437,8 +509,38 @@ function Expediente({
         </div>
 
         {ot?.apellidosNombre && (
-          <p className="mb-4 text-sm leading-relaxed text-[#55657A]">{ot.apellidosNombre}</p>
+          <div className="mb-4 flex items-center gap-3 rounded-lg border border-[#EEF1F5] bg-[#F8FAFC] px-3 py-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3478C7]/10">
+              <User size={16} className="text-[#3478C7]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#718096]">
+                Cliente
+              </div>
+              <div className="truncate text-sm font-bold text-[#18283E]">
+                {ot.apellidosNombre}
+              </div>
+            </div>
+          </div>
         )}
+
+        <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wide text-[#18283E]">
+          Datos clave
+        </h3>
+        <div className="mb-4 grid gap-2 sm:grid-cols-2">
+          <Dato icono={MapPin} label="Ubicación">
+            <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={detalle.tecnico} />
+          </Dato>
+          <Dato icono={User} label="Técnico responsable">
+            {nombreDe(detalle.tecnico) || '—'}
+          </Dato>
+          <Dato icono={CalendarDays} label="Fecha de entrega">
+            {fechaHora(detalle.entrega?.fechaEntrega) || '—'}
+          </Dato>
+          <Dato icono={Clock} label="Tiempo transcurrido">
+            {tiempoDesde(detalle.entrega?.fechaEntrega) || '—'}
+          </Dato>
+        </div>
 
         <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-[#18283E]">
           Información operativa
@@ -462,10 +564,6 @@ function Expediente({
             }
           />
           <Fila label="Fecha de registro" valor={fechaCorta(ot?.fechaRegistro)} />
-          <Fila label="Fecha de entrega" valor={fechaHora(detalle.entrega?.fechaEntrega)} />
-          <Fila label="Técnico responsable" valor={nombreDe(detalle.tecnico)} />
-          <Fila label="Ubicación actual" valor={ot?.ubicacion} />
-          <Fila label="Tiempo transcurrido" valor={tiempoDesde(detalle.entrega?.fechaEntrega)} />
           <Fila label="Observación de entrega" valor={detalle.entrega?.observacion} />
         </dl>
 
