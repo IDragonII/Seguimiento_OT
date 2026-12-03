@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Pencil, Power, PowerOff } from 'lucide-react'
+import { Pencil, Power, PowerOff, RefreshCw } from 'lucide-react'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
 
@@ -14,6 +14,14 @@ export default function Usuarios() {
   const [form, setForm] = useState(VACIO)
   const [editandoId, setEditandoId] = useState(null)
   const [formAbierto, setFormAbierto] = useState(false)
+
+  const sesion = api.getUsuario()
+  const esAdmin = sesion?.rol === 'ADMIN'
+
+  const [resetUsuario, setResetUsuario] = useState(null)
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetError, setResetError] = useState('')
+  const [resetEnviando, setResetEnviando] = useState(false)
 
   function cargar() {
     api
@@ -87,6 +95,36 @@ export default function Usuarios() {
       cargar()
     } catch (err) {
       setError(err.message)
+    }
+  }
+
+  function abrirReset(u) {
+    setResetUsuario(u)
+    setResetPassword('')
+    setResetError('')
+  }
+
+  function cerrarReset() {
+    setResetUsuario(null)
+    setResetPassword('')
+    setResetError('')
+  }
+
+  async function confirmarReset(e) {
+    e.preventDefault()
+    setResetError('')
+    setResetEnviando(true)
+    try {
+      await api.post(`/usuarios/${resetUsuario.id}/reset`, { password: resetPassword })
+      setMensajeOk(
+        `Usuario ${resetUsuario.email} reiniciado: deberá actualizar sus datos al ingresar`
+      )
+      cerrarReset()
+      cargar()
+    } catch (err) {
+      setResetError(err.message)
+    } finally {
+      setResetEnviando(false)
     }
   }
 
@@ -175,6 +213,59 @@ export default function Usuarios() {
         </Modal>
       )}
 
+      {resetUsuario && (
+        <Modal
+          titulo={`Reiniciar usuario #${resetUsuario.id}`}
+          onCerrar={cerrarReset}
+          ancho={520}
+        >
+          <form className="formulario" onSubmit={confirmarReset}>
+            <p style={{ marginBottom: 8 }}>
+              <strong>
+                {resetUsuario.nombres} {resetUsuario.apellidos}
+              </strong>{' '}
+              ({resetUsuario.email})
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: 14, marginBottom: 12 }}>
+              Al reiniciar, el usuario deberá iniciar sesión con la contraseña temporal que
+              indique y el sistema le pedirá actualizar sus datos (nombre, email y contraseña)
+              antes de continuar.
+            </p>
+
+            {resetError && (
+              <div className="alerta-error" role="alert">
+                {resetError}
+              </div>
+            )}
+
+            <div className="fila">
+              <div>
+                <label>Contraseña temporal</label>
+                <input
+                  type="password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  required
+                  autoFocus
+                />
+                <small style={{ color: 'var(--muted)', fontSize: 12, display: 'block', marginTop: 4 }}>
+                  Mínimo 8 caracteres, una mayúscula y un número. Comuníquela al usuario.
+                </small>
+              </div>
+            </div>
+
+            <div className="acciones">
+              <button className="btn btn-peligro" type="submit" disabled={resetEnviando}>
+                {resetEnviando ? 'Reiniciando…' : 'Reiniciar'}
+              </button>
+              <button className="btn btn-secundario" type="button" onClick={cerrarReset}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       <div className="card">
         <div className="toolbar">
           <button className="btn" type="button" onClick={nuevo}>
@@ -235,6 +326,17 @@ export default function Usuarios() {
                       >
                         {u.activo ? <PowerOff size={16} /> : <Power size={16} />}
                       </button>
+                      {esAdmin && u.id !== sesion?.id && (
+                        <button
+                          type="button"
+                          className="btn-icono"
+                          title="Reiniciar"
+                          aria-label="Reiniciar"
+                          onClick={() => abrirReset(u)}
+                        >
+                          <RefreshCw size={16} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

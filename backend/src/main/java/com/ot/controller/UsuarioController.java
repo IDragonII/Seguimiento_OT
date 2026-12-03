@@ -6,9 +6,12 @@ import com.ot.repository.UsuarioRepository;
 import com.ot.repository.RolRepository;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -120,6 +123,43 @@ public class UsuarioController {
             .map(usuario -> {
                 usuario.setActivo(body.get("activo"));
                 return ResponseEntity.ok(usuarioRepository.save(usuario));
+            })
+            .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Reiniciar usuario (solo ADMIN): establece una contraseña temporal elegida
+     * por el admin y enciende debeCambiarCredenciales, de modo que al volver a
+     * ingresar el sistema lo obligue a actualizar nombre, email y contraseña
+     * (mismo flujo del primer ingreso). No toca historial ni estados de OT.
+     */
+    @PostMapping("/{id}/reset")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> resetear(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        return usuarioRepository.findById(id)
+            .map(usuario -> {
+                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.getPrincipal() instanceof Usuario actual
+                        && actual.getId().equals(usuario.getId())) {
+                    return ResponseEntity.badRequest()
+                        .body(Map.of("mensaje", "No puedes reiniciar tu propia cuenta"));
+                }
+
+                String password = body.get("password") == null ? "" : body.get("password");
+                if (password.length() < 8
+                        || !password.matches(".*[A-Z].*")
+                        || !password.matches(".*\\d.*")) {
+                    return ResponseEntity.badRequest()
+                        .body(Map.of("mensaje",
+                            "La contraseña debe tener al menos 8 caracteres, una mayúscula y un número"));
+                }
+
+                usuario.setPasswordHash(passwordEncoder.encode(password));
+                usuario.setDebeCambiarCredenciales(true);
+                usuario.setFechaActualizacion(LocalDateTime.now());
+                usuarioRepository.save(usuario);
+
+                return ResponseEntity.ok(Map.of("mensaje", "Usuario reiniciado"));
             })
             .orElse(ResponseEntity.notFound().build());
     }
