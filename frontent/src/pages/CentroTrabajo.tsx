@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Clock,
   History,
@@ -195,13 +197,16 @@ function etiquetaDeDia(clave: string, hoyDia: string, ayerDia: string): string {
 interface GrupoEntrega {
   clave: string
   titulo: string
+  /** fechaEntrega más reciente del grupo (para ordenar de nuevo a antiguo). */
+  orden: string
   items: DetalleMisOT[]
 }
 
 /**
- * Agrupa por fecha de entrega (día local): Hoy arriba, luego los días
- * anteriores de más reciente a más antiguo y "Sin fecha de entrega" al final.
- * Dentro de cada grupo se conserva el orden ya elegido por el usuario.
+ * Agrupa por ENTREGA (no por fecha): cada grupo es una entrega registrada en
+ * el módulo Entregas, con las OT que salieron juntas en ella. Así, si en un
+ * mismo día hubo 2 entregas quedan 2 grupos separados. Orden: entrega más
+ * reciente primero; dentro de cada grupo se conserva el orden del usuario.
  */
 function agruparPorEntrega(
   lista: DetalleMisOT[],
@@ -210,22 +215,32 @@ function agruparPorEntrega(
 ): GrupoEntrega[] {
   const mapa = new Map<string, DetalleMisOT[]>()
   for (const d of lista) {
-    const clave = diaLocal(d.entrega?.fechaEntrega) ?? 'sin-fecha'
+    const clave = d.entrega?.id != null ? `entrega-${d.entrega.id}` : 'sin-entrega'
     const arr = mapa.get(clave)
     if (arr) arr.push(d)
     else mapa.set(clave, [d])
   }
-  return [...mapa.keys()]
-    .sort((a, b) => {
-      if (a === 'sin-fecha') return 1
-      if (b === 'sin-fecha') return -1
-      return b.localeCompare(a)
+  return [...mapa.entries()]
+    .map(([clave, items]) => {
+      const fechas = items
+        .map((d) => d.entrega?.fechaEntrega)
+        .filter((f): f is string => Boolean(f))
+        .sort()
+      const fecha = fechas.length > 0 ? fechas[fechas.length - 1] : ''
+      const dia = diaLocal(fecha)
+      const hora = fecha
+        ? new Date(fecha).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+        : ''
+      const titulo = dia
+        ? `${etiquetaDeDia(dia, hoyDia, ayerDia)}${hora ? ` · ${hora}` : ''}`
+        : 'Sin entrega'
+      return { clave, titulo, orden: fecha, items }
     })
-    .map((clave) => ({
-      clave,
-      titulo: etiquetaDeDia(clave, hoyDia, ayerDia),
-      items: mapa.get(clave)!,
-    }))
+    .sort((a, b) => {
+      if (!a.orden) return 1
+      if (!b.orden) return -1
+      return b.orden.localeCompare(a.orden)
+    })
 }
 
 function Fila({ label, valor }: { label: string; valor?: string | null }) {
@@ -345,28 +360,40 @@ function EncabezadoGrupo({
   titulo,
   cantidad,
   variante,
+  colapsado,
+  onAlternar,
 }: {
   titulo: string
   cantidad: number
   variante: 'lista' | 'fichas'
+  colapsado: boolean
+  onAlternar: () => void
 }) {
+  const base =
+    variante === 'lista'
+      ? 'flex w-full items-center justify-between gap-3 border-b border-[#EEF1F5] bg-[#F6F8FB] px-4 py-2 text-left'
+      : 'flex w-full items-center justify-between gap-3 rounded-lg border border-[#E4E8EE] bg-[#F6F8FB] px-4 py-2 text-left'
   return (
-    <div
+    <button
+      type="button"
       data-grupo={titulo}
-      className={
-        variante === 'lista'
-          ? 'flex items-center justify-between gap-3 border-b border-[#EEF1F5] bg-[#F6F8FB] px-4 py-2'
-          : 'flex items-center justify-between gap-3 rounded-lg border border-[#E4E8EE] bg-[#F6F8FB] px-4 py-2'
-      }
+      data-colapsado={colapsado}
+      aria-expanded={!colapsado}
+      onClick={onAlternar}
+      title={colapsado ? 'Desplegar grupo' : 'Ocultar grupo'}
+      className={`${base} transition hover:bg-[#EDF3F9] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#3478C7]/40`}
     >
       <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#18283E]">
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#3478C7]">
+          {colapsado ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+        </span>
         <CalendarDays size={13} className="text-[#3478C7]" aria-hidden="true" />
         {titulo}
       </span>
       <span className="text-[11px] font-semibold text-[#718096]">
-        {cantidad} entrega{cantidad === 1 ? '' : 's'}
+        {cantidad} OT{cantidad === 1 ? '' : 's'}
       </span>
-    </div>
+    </button>
   )
 }
 
@@ -665,6 +692,16 @@ export default function CentroTrabajo() {
   const [hasta, setHasta] = useState('')
   const [orden, setOrden] = useState('reciente')
   const [vista, setVista] = useState<'lista' | 'fichas'>('lista')
+  const [colapsados, setColapsados] = useState<Set<string>>(new Set())
+
+  function alternarGrupo(clave: string) {
+    setColapsados((prev) => {
+      const sig = new Set(prev)
+      if (sig.has(clave)) sig.delete(clave)
+      else sig.add(clave)
+      return sig
+    })
+  }
 
   const [seleccion, setSeleccion] = useState<DetalleMisOT | null>(null)
   const [formDevolucion, setFormDevolucion] = useState(false)
@@ -985,137 +1022,153 @@ export default function CentroTrabajo() {
 
             {visibles.length > 0 && vista === 'lista' && (
               <div className="overflow-hidden rounded-xl border border-[#E4E8EE] bg-white">
-                {grupos.map((g) => (
-                  <div key={g.clave}>
-                    <EncabezadoGrupo
-                      titulo={g.titulo}
-                      cantidad={g.items.length}
-                      variante="lista"
-                    />
-                    {g.items.map((d, i) => {
-                      const ot = d.ordenTrabajo
-                      const estado = estadoDe(d)
-                      const num = ot?.numeroOT ?? 0
-                      const col = coloresDe(estado)
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          data-expediente={num}
-                          data-estado={estado}
-                          onClick={() => setSeleccion(d)}
-                          className={`flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left transition hover:bg-[#F0F5FB] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#3478C7]/40 ${
-                            i < g.items.length - 1 ? 'border-b border-[#EEF1F5]' : ''
-                          }`}
-                        >
-                          <div className="w-[110px] shrink-0">
-                            <div className="text-base font-bold leading-tight text-[#18283E]">
-                              #{num}
-                            </div>
-                            <div className="text-[11px] text-[#718096]">
-                              {ot?.tipoOT?.nombre || 'Sin tipo'}
-                            </div>
-                          </div>
-                          <BadgeEstado estado={estado} />
-                          <div className="flex min-w-[130px] flex-1 items-center truncate text-xs text-[#55657A]">
-                            <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
-                          </div>
-                          <div
-                            className="min-w-[140px] max-w-[260px] flex-1 truncate text-xs text-[#55657A]"
-                            title={ot?.apellidosNombre || ''}
-                          >
-                            <span className="font-medium text-[#718096]">Cliente: </span>
-                            {ot?.apellidosNombre || '—'}
-                          </div>
-                          <div className="text-right text-[11px] leading-relaxed text-[#718096]">
-                            Entrega:{' '}
-                            <span className="font-medium text-[#55657A]">
-                              {fechaCorta(d.entrega?.fechaEntrega) || '—'}
-                            </span>
-                          </div>
-                          <div className="flex w-[110px] shrink-0 items-center justify-end gap-2 text-xs font-medium text-[#718096]">
-                            <PuntoAtencion visible={alertasOt.has(ot?.id ?? -1)} />
-                            {tiempoDesde(d.entrega?.fechaEntrega) || '—'}
-                          </div>
-                          <span
-                            className="hidden h-8 w-1 shrink-0 rounded-full sm:block"
-                            style={{ backgroundColor: col.borde }}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      )
-                    })}
-                  </div>
-                ))}
+                {grupos.map((g) => {
+                  const oculto = colapsados.has(g.clave)
+                  return (
+                    <div key={g.clave}>
+                      <EncabezadoGrupo
+                        titulo={g.titulo}
+                        cantidad={g.items.length}
+                        variante="lista"
+                        colapsado={oculto}
+                        onAlternar={() => alternarGrupo(g.clave)}
+                      />
+                      {!oculto &&
+                        g.items.map((d, i) => {
+                          const ot = d.ordenTrabajo
+                          const estado = estadoDe(d)
+                          const num = ot?.numeroOT ?? 0
+                          const col = coloresDe(estado)
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              data-expediente={num}
+                              data-estado={estado}
+                              onClick={() => setSeleccion(d)}
+                              className={`flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left transition hover:bg-[#F0F5FB] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#3478C7]/40 ${
+                                i < g.items.length - 1 ? 'border-b border-[#EEF1F5]' : ''
+                              }`}
+                            >
+                              <div className="w-[110px] shrink-0">
+                                <div className="text-base font-bold leading-tight text-[#18283E]">
+                                  #{num}
+                                </div>
+                                <div className="text-[11px] text-[#718096]">
+                                  {ot?.tipoOT?.nombre || 'Sin tipo'}
+                                </div>
+                              </div>
+                              <BadgeEstado estado={estado} />
+                              <div className="flex min-w-[130px] flex-1 items-center truncate text-xs text-[#55657A]">
+                                <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
+                              </div>
+                              <div
+                                className="min-w-[140px] max-w-[260px] flex-1 truncate text-xs text-[#55657A]"
+                                title={ot?.apellidosNombre || ''}
+                              >
+                                <span className="font-medium text-[#718096]">Cliente: </span>
+                                {ot?.apellidosNombre || '—'}
+                              </div>
+                              <div className="text-right text-[11px] leading-relaxed text-[#718096]">
+                                Entrega:{' '}
+                                <span className="font-medium text-[#55657A]">
+                                  {fechaCorta(d.entrega?.fechaEntrega) || '—'}
+                                </span>
+                              </div>
+                              <div className="flex w-[110px] shrink-0 items-center justify-end gap-2 text-xs font-medium text-[#718096]">
+                                <PuntoAtencion visible={alertasOt.has(ot?.id ?? -1)} />
+                                {tiempoDesde(d.entrega?.fechaEntrega) || '—'}
+                              </div>
+                              <span
+                                className="hidden h-8 w-1 shrink-0 rounded-full sm:block"
+                                style={{ backgroundColor: col.borde }}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )
+                        })}
+                    </div>
+                  )
+                })}
               </div>
             )}
 
             {visibles.length > 0 && vista === 'fichas' && (
               <div className="space-y-4">
-                {grupos.map((g) => (
-                  <div key={g.clave} className="space-y-2.5">
-                    <EncabezadoGrupo
-                      titulo={g.titulo}
-                      cantidad={g.items.length}
-                      variante="fichas"
-                    />
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                      {g.items.map((d) => {
-                        const ot = d.ordenTrabajo
-                        const estado = estadoDe(d)
-                        const num = ot?.numeroOT ?? 0
-                        const col = coloresDe(estado)
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            data-expediente={num}
-                            data-estado={estado}
-                            onClick={() => setSeleccion(d)}
-                            className="rounded-xl border border-[#E4E8EE] bg-white p-4 text-left transition hover:border-[#3478C7]/50 hover:shadow-[0_4px_14px_rgba(24,40,62,0.08)] focus:outline-none focus:ring-2 focus:ring-[#3478C7]/40"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="text-lg font-bold leading-tight text-[#18283E]">
-                                  #{num}
+                {grupos.map((g) => {
+                  const oculto = colapsados.has(g.clave)
+                  return (
+                    <div key={g.clave} className="space-y-2.5">
+                      <EncabezadoGrupo
+                        titulo={g.titulo}
+                        cantidad={g.items.length}
+                        variante="fichas"
+                        colapsado={oculto}
+                        onAlternar={() => alternarGrupo(g.clave)}
+                      />
+                      {!oculto && (
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                          {g.items.map((d) => {
+                            const ot = d.ordenTrabajo
+                            const estado = estadoDe(d)
+                            const num = ot?.numeroOT ?? 0
+                            const col = coloresDe(estado)
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                data-expediente={num}
+                                data-estado={estado}
+                                onClick={() => setSeleccion(d)}
+                                className="rounded-xl border border-[#E4E8EE] bg-white p-4 text-left transition hover:border-[#3478C7]/50 hover:shadow-[0_4px_14px_rgba(24,40,62,0.08)] focus:outline-none focus:ring-2 focus:ring-[#3478C7]/40"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="text-lg font-bold leading-tight text-[#18283E]">
+                                      #{num}
+                                    </div>
+                                    <div className="text-xs text-[#718096]">
+                                      {ot?.tipoOT?.nombre || 'Sin tipo'}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <PuntoAtencion visible={alertasOt.has(ot?.id ?? -1)} />
+                                    <BadgeEstado estado={estado} />
+                                  </div>
                                 </div>
-                                <div className="text-xs text-[#718096]">
-                                  {ot?.tipoOT?.nombre || 'Sin tipo'}
+                                <div
+                                  className="my-3 h-1 w-full rounded-full"
+                                  style={{ backgroundColor: col.borde }}
+                                  aria-hidden="true"
+                                />
+                                <div className="space-y-1 text-xs text-[#55657A]">
+                                  <div className="truncate font-medium text-[#18283E]">
+                                    {ot?.apellidosNombre || 'Sin cliente registrado'}
+                                  </div>
+                                  <div className="truncate">
+                                    <ChipUbicacion
+                                      ubicacion={ot?.ubicacion}
+                                      tecnico={d.tecnico}
+                                    />
+                                  </div>
+                                  <div>
+                                    Entrega:{' '}
+                                    <span className="font-medium">
+                                      {fechaCorta(d.entrega?.fechaEntrega) || '—'}
+                                    </span>
+                                  </div>
+                                  <div className="pt-1 text-[#718096]">
+                                    {tiempoDesde(d.entrega?.fechaEntrega) || '—'}
+                                  </div>
                                 </div>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <PuntoAtencion visible={alertasOt.has(ot?.id ?? -1)} />
-                                <BadgeEstado estado={estado} />
-                              </div>
-                            </div>
-                            <div
-                              className="my-3 h-1 w-full rounded-full"
-                              style={{ backgroundColor: col.borde }}
-                              aria-hidden="true"
-                            />
-                            <div className="space-y-1 text-xs text-[#55657A]">
-                              <div className="truncate font-medium text-[#18283E]">
-                                {ot?.apellidosNombre || 'Sin cliente registrado'}
-                              </div>
-                              <div className="truncate">
-                                <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
-                              </div>
-                              <div>
-                                Entrega:{' '}
-                                <span className="font-medium">
-                                  {fechaCorta(d.entrega?.fechaEntrega) || '—'}
-                                </span>
-                              </div>
-                              <div className="pt-1 text-[#718096]">
-                                {tiempoDesde(d.entrega?.fechaEntrega) || '—'}
-                              </div>
-                            </div>
-                          </button>
-                        )
-                      })}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </>
