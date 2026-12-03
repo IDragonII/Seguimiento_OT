@@ -1020,6 +1020,13 @@ export default function CentroTrabajo() {
                           <div className="flex min-w-[130px] flex-1 items-center truncate text-xs text-[#55657A]">
                             <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
                           </div>
+                          <div
+                            className="min-w-[140px] max-w-[260px] flex-1 truncate text-xs text-[#55657A]"
+                            title={ot?.apellidosNombre || ''}
+                          >
+                            <span className="font-medium text-[#718096]">Cliente: </span>
+                            {ot?.apellidosNombre || '—'}
+                          </div>
                           <div className="text-right text-[11px] leading-relaxed text-[#718096]">
                             Entrega:{' '}
                             <span className="font-medium text-[#55657A]">
@@ -1087,6 +1094,9 @@ export default function CentroTrabajo() {
                               aria-hidden="true"
                             />
                             <div className="space-y-1 text-xs text-[#55657A]">
+                              <div className="truncate font-medium text-[#18283E]">
+                                {ot?.apellidosNombre || 'Sin cliente registrado'}
+                              </div>
                               <div className="truncate">
                                 <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
                               </div>
