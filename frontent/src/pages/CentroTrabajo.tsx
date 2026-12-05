@@ -374,8 +374,8 @@ function EncabezadoGrupo({
 }) {
   const base =
     variante === 'lista'
-      ? 'flex w-full items-center justify-between gap-3 border-b border-[#EEF1F5] bg-[#F6F8FB] px-4 py-2 text-left'
-      : 'flex w-full items-center justify-between gap-3 rounded-lg border border-[#E4E8EE] bg-[#F6F8FB] px-4 py-2 text-left'
+      ? 'flex w-full items-center justify-between gap-3 appearance-none border-x-0 border-t-0 border-b border-solid border-[#EEF1F5] bg-[#F6F8FB] px-4 py-2 text-left'
+      : 'flex w-full items-center justify-between gap-3 appearance-none rounded-lg border border-solid border-[#E4E8EE] bg-[#F6F8FB] px-4 py-2 text-left'
   return (
     <button
       type="button"
@@ -826,7 +826,7 @@ export default function CentroTrabajo() {
               {nombreTecnico ? `, ${nombreTecnico}` : ''}. Hoy es {hoyTexto}.
             </p>
           </div>
-          <div data-indicadores className="flex flex-wrap items-center gap-y-3 divide-x divide-[#E4E8EE]">
+          <div data-indicadores className="flex flex-wrap items-center gap-y-3 divide-x divide-[#E4E8EE] max-md:divide-x-0">
             <Indicador
               id="TOTAL"
               icono={ClipboardList}
@@ -887,8 +887,8 @@ export default function CentroTrabajo() {
                       onClick={() => setCategoria(c.key)}
                       className={
                         activa
-                          ? 'rounded-md bg-white px-3.5 py-1.5 text-sm font-semibold text-[#18283E] shadow-sm'
-                          : 'rounded-md px-3.5 py-1.5 text-sm font-medium text-[#718096] hover:text-[#18283E]'
+                          ? 'appearance-none rounded-md border-0 bg-white px-3.5 py-1.5 text-sm font-semibold text-[#18283E] shadow-sm'
+                          : 'appearance-none rounded-md border-0 bg-transparent px-3.5 py-1.5 text-sm font-medium text-[#718096] hover:text-[#18283E]'
                       }
                     >
                       {c.nombre} ({conteo(c.key)})
@@ -898,8 +898,8 @@ export default function CentroTrabajo() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#E4E8EE] bg-white px-4 py-3">
-              <div className="relative min-w-[170px] flex-1">
+            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E4E8EE] bg-white px-4 py-3 md:flex md:flex-wrap md:items-center">
+              <div className="relative col-span-2 min-w-[170px] md:flex-1">
                 <Search
                   size={15}
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#A0AEC0]"
@@ -919,7 +919,7 @@ export default function CentroTrabajo() {
                 data-filtro-tipo
                 value={tipoId}
                 onChange={(e) => setTipoId(e.target.value)}
-                className="rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
+                className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
               >
                 <option value="">Todos los tipos</option>
                 {tipos.map((t) => (
@@ -933,7 +933,7 @@ export default function CentroTrabajo() {
                 data-filtro-estado
                 value={estadoFiltro}
                 onChange={(e) => setEstadoFiltro(e.target.value)}
-                className="rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
+                className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
               >
                 <option value="">Todos los estados</option>
                 {ESTADOS_OT.map((e) => (
@@ -943,24 +943,24 @@ export default function CentroTrabajo() {
                 ))}
               </select>
 
-              <label className="flex items-center gap-1.5 text-xs font-medium text-[#718096]">
+              <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[#718096] md:flex-row md:items-center md:gap-1.5">
                 Desde
                 <input
                   data-filtro-desde
                   type="date"
                   value={desde}
                   onChange={(e) => setDesde(e.target.value)}
-                  className="rounded-lg border border-[#E4E8EE] bg-white px-2 py-1.5 text-xs text-[#18283E] outline-none focus:border-[#3478C7]"
+                  className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2 py-1.5 text-xs text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
                 />
               </label>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-[#718096]">
+              <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[#718096] md:flex-row md:items-center md:gap-1.5">
                 Hasta
                 <input
                   data-filtro-hasta
                   type="date"
                   value={hasta}
                   onChange={(e) => setHasta(e.target.value)}
-                  className="rounded-lg border border-[#E4E8EE] bg-white px-2 py-1.5 text-xs text-[#18283E] outline-none focus:border-[#3478C7]"
+                  className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2 py-1.5 text-xs text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
                 />
               </label>
 
@@ -968,7 +968,7 @@ export default function CentroTrabajo() {
                 data-orden
                 value={orden}
                 onChange={(e) => setOrden(e.target.value)}
-                className="rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
+                className="col-span-2 w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:col-span-1 md:w-auto"
               >
                 <option value="reciente">Más reciente</option>
                 <option value="antiguo">Más antigua</option>
@@ -977,40 +977,42 @@ export default function CentroTrabajo() {
                 <option value="tiempo">Mayor tiempo transcurrido</option>
               </select>
 
-              <div className="flex overflow-hidden rounded-lg border border-[#E4E8EE]">
-                <button
-                  type="button"
-                  data-vista="lista"
-                  aria-pressed={vista === 'lista'}
-                  onClick={() => setVista('lista')}
-                  className={`flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold ${
-                    vista === 'lista'
-                      ? 'bg-[#18283E] text-white'
-                      : 'bg-white text-[#718096] hover:bg-[#EDF4FC]'
-                  }`}
-                >
-                  <List size={14} aria-hidden="true" />
-                  Lista
-                </button>
-                <button
-                  type="button"
-                  data-vista="fichas"
-                  aria-pressed={vista === 'fichas'}
-                  onClick={() => setVista('fichas')}
-                  className={`flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold ${
-                    vista === 'fichas'
-                      ? 'bg-[#18283E] text-white'
-                      : 'bg-white text-[#718096] hover:bg-[#EDF4FC]'
-                  }`}
-                >
-                  <LayoutGrid size={14} aria-hidden="true" />
-                  Fichas
-                </button>
-              </div>
+              <div className="col-span-2 flex items-center justify-between md:col-span-1 md:ml-auto">
+                <div className="flex overflow-hidden rounded-lg border border-[#E4E8EE]">
+                  <button
+                    type="button"
+                    data-vista="lista"
+                    aria-pressed={vista === 'lista'}
+                    onClick={() => setVista('lista')}
+                    className={`flex appearance-none items-center gap-1.5 border-0 px-2.5 py-2 text-xs font-semibold ${
+                      vista === 'lista'
+                        ? 'bg-[#18283E] text-white'
+                        : 'bg-white text-[#718096] hover:bg-[#EDF4FC]'
+                    }`}
+                  >
+                    <List size={14} aria-hidden="true" />
+                    Lista
+                  </button>
+                  <button
+                    type="button"
+                    data-vista="fichas"
+                    aria-pressed={vista === 'fichas'}
+                    onClick={() => setVista('fichas')}
+                    className={`flex appearance-none items-center gap-1.5 border-0 px-2.5 py-2 text-xs font-semibold ${
+                      vista === 'fichas'
+                        ? 'bg-[#18283E] text-white'
+                        : 'bg-white text-[#718096] hover:bg-[#EDF4FC]'
+                    }`}
+                  >
+                    <LayoutGrid size={14} aria-hidden="true" />
+                    Fichas
+                  </button>
+                </div>
 
-              <span data-resultados className="ml-auto text-xs font-medium text-[#718096]">
-                {visibles.length} resultado{visibles.length === 1 ? '' : 's'}
-              </span>
+                <span data-resultados className="text-xs font-medium text-[#718096]">
+                  {visibles.length} resultado{visibles.length === 1 ? '' : 's'}
+                </span>
+              </div>
             </div>
 
             {vaciaCategoria && (
@@ -1059,8 +1061,8 @@ export default function CentroTrabajo() {
                               data-expediente={num}
                               data-estado={estado}
                               onClick={() => setSeleccion(d)}
-                              className={`flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left transition hover:bg-[#F0F5FB] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#3478C7]/40 ${
-                                i < g.items.length - 1 ? 'border-b border-[#EEF1F5]' : ''
+                              className={`flex w-full appearance-none flex-wrap items-center gap-x-4 gap-y-2 border-x-0 border-t-0 bg-white px-4 py-3 text-left transition hover:bg-[#F0F5FB] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#3478C7]/40 ${
+                                i < g.items.length - 1 ? 'border-b border-solid border-[#EEF1F5]' : 'border-b-0'
                               }`}
                             >
                               <div className="w-[110px] shrink-0">
@@ -1133,7 +1135,7 @@ export default function CentroTrabajo() {
                                 data-expediente={num}
                                 data-estado={estado}
                                 onClick={() => setSeleccion(d)}
-                                className="rounded-xl border border-[#E4E8EE] bg-white p-4 text-left transition hover:border-[#3478C7]/50 hover:shadow-[0_4px_14px_rgba(24,40,62,0.08)] focus:outline-none focus:ring-2 focus:ring-[#3478C7]/40"
+                                className="rounded-xl border border-solid border-[#E4E8EE] bg-white p-4 text-left transition hover:border-[#3478C7]/50 hover:shadow-[0_4px_14px_rgba(24,40,62,0.08)] focus:outline-none focus:ring-2 focus:ring-[#3478C7]/40"
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <div>

@@ -20,6 +20,17 @@
     margin: 0;
     padding: 0;
   }
+
+  /* Sin preflight de Tailwind: los controles heredan la tipografía
+     del proyecto (la UA impone su propia fuente a button/input). */
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
 }
 
 body {
@@ -183,9 +194,14 @@ body {
   margin-bottom: 16px;
 }
 
-.grid {
-  display: grid;
-  gap: 16px;
+/* En @layer base para que las utilities de Tailwind (utilities gana a base)
+   puedan sobreescribir display/gap, p. ej. `grid … sm:flex` de los toolbars.
+   Sin capa, esta regla vencía a `.sm\\:flex` y el desktop quedaba en grid. */
+@layer base {
+  .grid {
+    display: grid;
+    gap: 16px;
+  }
 }
 
 .grid-4 {
