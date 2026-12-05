@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
+  Download,
   History,
   LayoutGrid,
   List,
@@ -14,6 +15,7 @@ import {
   Undo2,
   User,
 } from 'lucide-react'
+import * as XLSX from 'xlsx'
 import { api } from '../api/api'
 import { obtenerAlertas } from '../api/alertasCache'
 import Modal from '../components/Modal'
@@ -45,7 +47,12 @@ interface OTInfo {
 
 interface DetalleMisOT {
   id: number
-  entrega?: { id?: number; fechaEntrega?: string; observacion?: string }
+  entrega?: {
+    id?: number
+    fechaEntrega?: string
+    observacion?: string
+    entregadoPor?: UsuarioRef | null
+  }
   ordenTrabajo?: OTInfo
   tecnico?: UsuarioRef
   recibidoPor?: UsuarioRef | null
@@ -195,6 +202,25 @@ function etiquetaDeDia(clave: string, hoyDia: string, ayerDia: string): string {
     month: 'short',
     year: 'numeric',
   })
+}
+
+/** Primer y último día del mes en curso (período por defecto del export). */
+function periodoPorDefecto(): { desde: string; hasta: string } {
+  const h = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const ultimo = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate()
+  const mm = pad(h.getMonth() + 1)
+  return {
+    desde: `${h.getFullYear()}-${mm}-01`,
+    hasta: `${h.getFullYear()}-${mm}-${pad(ultimo)}`,
+  }
+}
+
+function formatearFecha(valor?: string | null): string {
+  if (!valor) return ''
+  const d = new Date(valor)
+  if (Number.isNaN(d.getTime())) return String(valor)
+  return d.toLocaleString()
 }
 
 interface GrupoEntrega {
@@ -715,6 +741,12 @@ export default function CentroTrabajo() {
   const [formDevolucion, setFormDevolucion] = useState(false)
   const [hoy] = useState(() => new Date())
 
+  // Export .xlsx del período (por fecha de entrega), igual que el admin.
+  const [exportModalAbierto, setExportModalAbierto] = useState(false)
+  const [exportDesde, setExportDesde] = useState('')
+  const [exportHasta, setExportHasta] = useState('')
+  const [exportError, setExportError] = useState('')
+
   function recargar(): Promise<DetalleMisOT[]> {
     return api.get('/entregas/mis-ot').then((lista: DetalleMisOT[]) => {
       setItems(lista)
@@ -811,6 +843,81 @@ export default function CentroTrabajo() {
   const hoyDia = diaDeFecha(hoy)
   const ayerDia = diaDeFecha(new Date(hoy.getTime() - 86400000))
   const grupos = agruparPorEntrega(visibles, hoyDia, ayerDia)
+
+  // OT del período elegido en el modal de export (por fecha de entrega).
+  // A diferencia de la toolbar, el export NO respeta búsqueda/tipo/estado:
+  // exporta todo lo asignado en el rango (poder + historial).
+  const rangoExportValido = Boolean(
+    exportDesde && exportHasta && exportDesde <= exportHasta,
+  )
+  const itemsDelPeriodo = useMemo(() => {
+    if (!rangoExportValido) return []
+    const inicio = new Date(`${exportDesde}T00:00:00`)
+    const fin = new Date(`${exportHasta}T23:59:59.999`)
+    return (items ?? []).filter((d) => {
+      const ancla = anclaDe(d)
+      if (!ancla) return false
+      const f = new Date(`${ancla}T12:00:00`)
+      return !Number.isNaN(f.getTime()) && f >= inicio && f <= fin
+    })
+  }, [items, exportDesde, exportHasta, rangoExportValido])
+
+  function abrirExport() {
+    const { desde, hasta } = periodoPorDefecto()
+    setExportDesde(desde)
+    setExportHasta(hasta)
+    setExportError('')
+    setExportModalAbierto(true)
+  }
+
+  function exportarXlsx() {
+    setExportError('')
+    if (!rangoExportValido) {
+      setExportError(
+        'Período inválido: la fecha "Desde" debe ser anterior o igual a la "Hasta".',
+      )
+      return
+    }
+    const filas = itemsDelPeriodo.map((d) => {
+      const ot = d.ordenTrabajo
+      return {
+        'N° OT': ot?.numeroOT ?? '',
+        Tipo: ot?.tipoOT?.nombre || '',
+        'Categoría': ot?.categoria?.nombre || '',
+        'Cliente': ot?.apellidosNombre || '',
+        'Descripción': ot?.descripcion || '',
+        'Estado': ot?.estado?.nombre || '',
+        'Ubicación': ot?.ubicacion || '',
+        'Técnico': nombreDe(d.tecnico) || '',
+        'Fecha entrega': formatearFecha(d.entrega?.fechaEntrega),
+        'Entregada por': nombreDe(d.entrega?.entregadoPor) || '',
+        'Observación entrega': d.entrega?.observacion || '',
+        'Fecha devolución': formatearFecha(d.fechaDevolucion),
+        'Recibida por': nombreDe(d.recibidoPor) || '',
+        'Pendiente recepción':
+          d.fechaDevolucion && !d.recibidoPor ? 'Sí' : 'No',
+        'Situación': categoriaDe(d) === 'poder' ? 'En mi poder' : 'Historial',
+      }
+    })
+    if (filas.length === 0) {
+      setExportError('No hay OT para exportar en el período seleccionado.')
+      return
+    }
+    try {
+      const wb = XLSX.utils.book_new()
+      const ws = XLSX.utils.json_to_sheet(filas)
+      ws['!cols'] = [
+        { wch: 9 }, { wch: 22 }, { wch: 13 }, { wch: 28 }, { wch: 30 },
+        { wch: 13 }, { wch: 24 }, { wch: 24 }, { wch: 18 }, { wch: 24 },
+        { wch: 28 }, { wch: 18 }, { wch: 24 }, { wch: 13 }, { wch: 13 },
+      ]
+      XLSX.utils.book_append_sheet(wb, ws, 'Mis OT')
+      XLSX.writeFile(wb, `mis-ordenes_${exportDesde}_a_${exportHasta}.xlsx`)
+      setExportModalAbierto(false)
+    } catch (err) {
+      setExportError((err as Error).message || 'No se pudo generar el archivo')
+    }
+  }
 
   return (
     <main className="flex-1 px-4 py-5 sm:px-6 lg:px-8 xl:px-10">
@@ -977,7 +1084,7 @@ export default function CentroTrabajo() {
                 <option value="tiempo">Mayor tiempo transcurrido</option>
               </select>
 
-              <div className="col-span-2 flex items-center justify-between md:col-span-1 md:ml-auto">
+              <div className="col-span-2 flex items-center justify-between gap-2 md:col-span-1 md:ml-auto">
                 <div className="flex overflow-hidden rounded-lg border border-[#E4E8EE]">
                   <button
                     type="button"
@@ -1008,6 +1115,17 @@ export default function CentroTrabajo() {
                     Fichas
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  data-exportar
+                  onClick={abrirExport}
+                  title="Exportar tus OT del período a Excel (.xlsx)"
+                  className="flex appearance-none items-center gap-1.5 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-xs font-semibold text-[#18283E] hover:bg-[#EDF4FC]"
+                >
+                  <Download size={14} aria-hidden="true" />
+                  Exportar
+                </button>
 
                 <span data-resultados className="text-xs font-medium text-[#718096]">
                   {visibles.length} resultado{visibles.length === 1 ? '' : 's'}
@@ -1204,6 +1322,97 @@ export default function CentroTrabajo() {
           onCancelar={() => setFormDevolucion(false)}
           onConfirmado={confirmarDevolucion}
         />
+      )}
+
+      {exportModalAbierto && (
+        <Modal
+          titulo="Exportar mis OT a Excel"
+          onCerrar={() => setExportModalAbierto(false)}
+          ancho={560}
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-[#718096]">
+              Seleccione el período a exportar (por fecha de entrega). El archivo
+              incluye todas tus OT asignadas en el período, en formato .xlsx.
+            </p>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-[#E4E8EE] p-3">
+                <label
+                  htmlFor="export-desde"
+                  className="text-xs font-bold uppercase tracking-wide text-[#718096]"
+                >
+                  Desde
+                </label>
+                <input
+                  id="export-desde"
+                  type="date"
+                  value={exportDesde}
+                  onChange={(e) => {
+                    setExportDesde(e.target.value)
+                    setExportError('')
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
+                />
+              </div>
+              <div className="rounded-lg border border-[#E4E8EE] p-3">
+                <label
+                  htmlFor="export-hasta"
+                  className="text-xs font-bold uppercase tracking-wide text-[#718096]"
+                >
+                  Hasta
+                </label>
+                <input
+                  id="export-hasta"
+                  type="date"
+                  value={exportHasta}
+                  onChange={(e) => {
+                    setExportHasta(e.target.value)
+                    setExportError('')
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
+                />
+              </div>
+            </div>
+
+            <div className="text-sm text-[#718096]">
+              {!rangoExportValido
+                ? 'Período inválido: "Desde" debe ser anterior o igual a "Hasta".'
+                : itemsDelPeriodo.length === 0
+                  ? 'No hay OT en el período seleccionado.'
+                  : `${itemsDelPeriodo.length} OT se exportarán`}
+            </div>
+
+            {exportError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                {exportError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                data-exportar-confirmar
+                onClick={exportarXlsx}
+                disabled={!rangoExportValido || itemsDelPeriodo.length === 0}
+                className="btn inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download size={15} aria-hidden="true" />
+                Exportar .xlsx
+              </button>
+              <button
+                type="button"
+                className="btn btn-secundario"
+                onClick={() => setExportModalAbierto(false)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </main>
   )
