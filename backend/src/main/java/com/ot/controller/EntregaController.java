@@ -26,12 +26,16 @@ public class EntregaController {
     private final EstadoOTRepository estadoRepository;
     private final HistorialOTRepository historialRepository;
     private final ProgramacionDetalleRepository programacionDetalleRepository;
+    private final AlertasOTRepository alertasOTRepository;
+    private final AlertasDestinatariosRepository alertasDestinatariosRepository;
 
     public EntregaController(EntregaRepository entregaRepository, EntregaDetalleRepository detalleRepository,
                              OrdenTrabajoRepository ordenRepository,
                              UsuarioRepository usuarioRepository, EstadoOTRepository estadoRepository,
                              HistorialOTRepository historialRepository,
-                             ProgramacionDetalleRepository programacionDetalleRepository) {
+                             ProgramacionDetalleRepository programacionDetalleRepository,
+                             AlertasOTRepository alertasOTRepository,
+                             AlertasDestinatariosRepository alertasDestinatariosRepository) {
         this.entregaRepository = entregaRepository;
         this.detalleRepository = detalleRepository;
         this.ordenRepository = ordenRepository;
@@ -39,6 +43,8 @@ public class EntregaController {
         this.estadoRepository = estadoRepository;
         this.historialRepository = historialRepository;
         this.programacionDetalleRepository = programacionDetalleRepository;
+        this.alertasOTRepository = alertasOTRepository;
+        this.alertasDestinatariosRepository = alertasDestinatariosRepository;
     }
 
     @GetMapping
@@ -104,6 +110,83 @@ public class EntregaController {
         respuesta.put("mensaje", "Fecha de entrega actualizada");
         respuesta.put("id", entrega.getId());
         respuesta.put("fechaEntrega", entrega.getFechaEntrega());
+        return ResponseEntity.ok(respuesta);
+    }
+
+    /**
+     * Elimina una entrega (solo ADMIN): borra sus detalles, el historial y las
+     * alertas originadas por ellos, y devuelve a PROGRAMADO (ubicación
+     * "Por entregar") las OT cuyo ÚLTIMO detalle estaba en esta entrega — es
+     * decir, las que no tienen una entrega posterior. Las OT en CERRADO no se
+     * tocan. El orden respeta las FK de db.sql (sin CASCADE).
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public ResponseEntity<?> eliminar(@PathVariable Long id) {
+        Entrega entrega = entregaRepository.findById(id).orElse(null);
+        if (entrega == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        List<EntregaDetalle> detalles = detalleRepository.findByEntregaId(id);
+        List<Long> detalleIds = detalles.stream().map(EntregaDetalle::getId).toList();
+
+        // 1. Historial originado por estos detalles → sus alertas →
+        //    destinatarios (orden de las FK: alertas_ot referencia historial).
+        if (!detalleIds.isEmpty()) {
+            List<Long> historialIds = historialRepository
+                .findByEntregaDetalleIdIn(detalleIds)
+                .stream().map(HistorialOT::getId).toList();
+            if (!historialIds.isEmpty()) {
+                List<Long> alertaIds = alertasOTRepository.findByHistorialIdIn(historialIds)
+                    .stream().map(AlertasOT::getId).toList();
+                if (!alertaIds.isEmpty()) {
+                    alertasDestinatariosRepository.deleteByAlertaIdIn(alertaIds);
+                }
+                alertasOTRepository.deleteByHistorialIdIn(historialIds);
+            }
+            historialRepository.deleteByEntregaDetalleIdIn(detalleIds);
+        }
+
+        // 2. Revertir a PROGRAMADO las OT cuyo detalle vigente estaba aquí.
+        int otRevertidas = 0;
+        if (!detalles.isEmpty()) {
+            EstadoOT estadoProgramado = estadoRepository.findByNombre("PROGRAMADO").orElseThrow();
+            List<Long> ordenIds = detalles.stream()
+                .map(d -> d.getOrdenTrabajo().getId()).distinct().toList();
+            Map<Long, Long> ultimoDetallePorOrden = new HashMap<>();
+            for (Object[] fila : detalleRepository.findUltimoDetalleIdPorOrden(ordenIds)) {
+                ultimoDetallePorOrden.put((Long) fila[0], (Long) fila[1]);
+            }
+
+            for (EntregaDetalle detalle : detalles) {
+                OrdenTrabajo ot = detalle.getOrdenTrabajo();
+                Long ultimoId = ultimoDetallePorOrden.get(ot.getId());
+                if (ultimoId == null || !ultimoId.equals(detalle.getId())) continue;
+
+                String estado = ot.getEstado() != null ? ot.getEstado().getNombre() : null;
+                if ("ENTREGADO".equals(estado) || "DEVUELTO".equals(estado)) {
+                    ot.setEstado(estadoProgramado);
+                    ot.setUbicacion("Por entregar");
+                    ot.setFechaInicioEstado(LocalDateTime.now());
+                    ordenRepository.save(ot);
+                    otRevertidas++;
+                }
+            }
+        }
+
+        // 3. Detalles y la entrega.
+        if (!detalleIds.isEmpty()) {
+            detalleRepository.deleteByEntregaId(id);
+        }
+        entregaRepository.delete(entrega);
+
+        Map<String, Object> respuesta = new HashMap<>();
+        respuesta.put("mensaje", "Entrega eliminada");
+        respuesta.put("id", entrega.getId());
+        respuesta.put("detalles", detalles.size());
+        respuesta.put("otRevertidas", otRevertidas);
         return ResponseEntity.ok(respuesta);
     }
 

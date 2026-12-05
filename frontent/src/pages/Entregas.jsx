@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Eye, Pencil, PackageCheck, RotateCcw } from 'lucide-react'
+import { Download, Eye, Pencil, PackageCheck, RotateCcw, Trash2 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
@@ -80,6 +80,10 @@ export default function Entregas({ modo = 'entregas' }) {
   const [editFecha, setEditFecha] = useState(null)
   const [editFechaValor, setEditFechaValor] = useState('')
   const [editFechaError, setEditFechaError] = useState('')
+
+  const [entregaEliminar, setEntregaEliminar] = useState(null)
+  const [eliminarEnviando, setEliminarEnviando] = useState(false)
+  const [eliminarError, setEliminarError] = useState('')
 
   // La edición de fecha está reservada al ADMIN (el backend también lo exige).
   const esAdmin = api.getUsuario()?.rol === 'ADMIN'
@@ -173,6 +177,35 @@ export default function Entregas({ modo = 'entregas' }) {
       cargar()
     } catch (err) {
       setEditFechaError(err.message)
+    }
+  }
+
+  function abrirEliminar(entrega) {
+    setEntregaEliminar(entrega)
+    setEliminarError('')
+    setEliminarEnviando(false)
+  }
+
+  function cerrarEliminar() {
+    setEntregaEliminar(null)
+    setEliminarError('')
+    setEliminarEnviando(false)
+  }
+
+  async function confirmarEliminar(e) {
+    e.preventDefault()
+    const entrega = entregaEliminar
+    if (!entrega) return
+    setEliminarEnviando(true)
+    setEliminarError('')
+    try {
+      await api.del(`/entregas/${entrega.id}`)
+      cerrarEliminar()
+      setMensajeOk(`Entrega #${entrega.id} eliminada`)
+      cargar()
+    } catch (err) {
+      setEliminarError(err.message || 'No se pudo eliminar la entrega')
+      setEliminarEnviando(false)
     }
   }
 
@@ -764,6 +797,17 @@ export default function Entregas({ modo = 'entregas' }) {
                             <Pencil size={16} />
                           </button>
                         )}
+                        {esAdmin && (
+                          <button
+                            type="button"
+                            className="btn-icono"
+                            title="Eliminar entrega"
+                            aria-label="Eliminar entrega"
+                            onClick={() => abrirEliminar(entrega)}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                         {tienePendientesRecepcion && (
                           <button
                             type="button"
@@ -1049,6 +1093,56 @@ export default function Entregas({ modo = 'entregas' }) {
                 className="btn btn-secundario"
                 type="button"
                 onClick={() => setEditFecha(null)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {entregaEliminar && (
+        <Modal
+          titulo={`Eliminar entrega #${entregaEliminar.id}`}
+          onCerrar={cerrarEliminar}
+          ancho={520}
+        >
+          <form className="formulario" onSubmit={confirmarEliminar}>
+            <p style={{ marginBottom: 8 }}>
+              <strong>
+                {new Date(entregaEliminar.fechaEntrega).toLocaleString()}
+              </strong>
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: 14, marginBottom: 12 }}>
+              Se eliminará la entrega y sus{' '}
+              <strong>{entregaEliminar.detalles?.length || 0} OT</strong>{' '}
+              registradas, junto con el historial y las alertas originados por
+              ella. Las OT cuya última entrega sea esta volverán al estado{' '}
+              <strong>PROGRAMADO</strong> (ubicación "Por entregar").
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: 14, marginBottom: 12 }}>
+              Esta acción no se puede deshacer.
+            </p>
+
+            {eliminarError && (
+              <div className="alerta-error" role="alert">
+                {eliminarError}
+              </div>
+            )}
+
+            <div className="acciones">
+              <button
+                className="btn btn-peligro"
+                type="submit"
+                disabled={eliminarEnviando}
+              >
+                {eliminarEnviando ? 'Eliminando…' : 'Eliminar'}
+              </button>
+              <button
+                className="btn btn-secundario"
+                type="button"
+                onClick={cerrarEliminar}
+                disabled={eliminarEnviando}
               >
                 Cancelar
               </button>

@@ -20,6 +20,11 @@ public interface AlertasDestinatariosRepository extends JpaRepository<AlertasDes
     @Modifying
     @Query("UPDATE AlertasDestinatarios d SET d.fechaLectura = :fecha WHERE d.id = :id")
     int setFechaLecturaById(@Param("fecha") LocalDateTime fecha, @Param("id") Long id);
+
+    // Borrado en cascada de alertas (limpieza de OT/entrega eliminada).
+    @Modifying
+    @Query("DELETE FROM AlertasDestinatarios d WHERE d.alerta.id IN :alertaIds")
+    int deleteByAlertaIdIn(@Param("alertaIds") List<Long> alertaIds);
     
     @Query("SELECT d FROM AlertasDestinatarios d WHERE d.usuario.id = :usuarioId AND d.alerta.estadoAlerta IN ('PENDIENTE') AND d.fechaLectura IS NULL")
     List<AlertasDestinatarios> findByUsuarioIdAndEstadoYFechaLecturaIsNull(@Param("usuarioId") Long usuarioId);

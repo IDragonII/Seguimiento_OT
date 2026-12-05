@@ -28,12 +28,18 @@ public class OrdenTrabajoController {
     private final MaterialRepository materialRepository;
     private final OrdenMaterialRepository ordenMaterialRepository;
     private final EntregaDetalleRepository entregaDetalleRepository;
+    private final AlertasOTRepository alertasOTRepository;
+    private final AlertasDestinatariosRepository alertasDestinatariosRepository;
+    private final ProgramacionDetalleRepository programacionDetalleRepository;
 
     public OrdenTrabajoController(OrdenTrabajoRepository ordenRepository, TipoOTRepository tipoRepository,
                                   EstadoOTRepository estadoRepository, UsuarioRepository usuarioRepository,
                                   HistorialOTRepository historialRepository, CategoriaOTRepository categoriaRepository,
                                   MaterialRepository materialRepository, OrdenMaterialRepository ordenMaterialRepository,
-                                  EntregaDetalleRepository entregaDetalleRepository) {
+                                  EntregaDetalleRepository entregaDetalleRepository,
+                                  AlertasOTRepository alertasOTRepository,
+                                  AlertasDestinatariosRepository alertasDestinatariosRepository,
+                                  ProgramacionDetalleRepository programacionDetalleRepository) {
         this.ordenRepository = ordenRepository;
         this.tipoRepository = tipoRepository;
         this.estadoRepository = estadoRepository;
@@ -43,6 +49,9 @@ public class OrdenTrabajoController {
         this.materialRepository = materialRepository;
         this.ordenMaterialRepository = ordenMaterialRepository;
         this.entregaDetalleRepository = entregaDetalleRepository;
+        this.alertasOTRepository = alertasOTRepository;
+        this.alertasDestinatariosRepository = alertasDestinatariosRepository;
+        this.programacionDetalleRepository = programacionDetalleRepository;
     }
 
     @GetMapping
@@ -372,6 +381,45 @@ public class OrdenTrabajoController {
     public ResponseEntity<List<HistorialOT>> getMisHistorial(Authentication auth) {
         Usuario usuario = usuarioRepository.findByEmail(auth.getName()).orElseThrow();
         return ResponseEntity.ok(historialRepository.findByOrdenesDeTecnico(usuario.getId()));
+    }
+
+    /**
+     * Elimina una OT y todo lo suyo: alertas (+destinatarios), historial,
+     * detalles de entrega, programación y materiales. El orden respeta las FK
+     * de db.sql (que NO tienen CASCADE, salvo orden_materiales). Solo ADMIN.
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public ResponseEntity<?> eliminar(@PathVariable Long id) {
+        OrdenTrabajo orden = ordenRepository.findById(id).orElse(null);
+        if (orden == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        // 1. Alertas de la OT: primero sus destinatarios (fk → alertas_ot).
+        List<AlertasOT> alertas = alertasOTRepository.findByOrdenTrabajoId(id);
+        if (!alertas.isEmpty()) {
+            alertasDestinatariosRepository.deleteByAlertaIdIn(
+                alertas.stream().map(AlertasOT::getId).toList());
+        }
+        alertasOTRepository.deleteByOrdenTrabajoId(id);
+
+        // 2. Historial (referencia programacion_detalle y entrega_detalle).
+        historialRepository.deleteByOrdenTrabajoId(id);
+
+        // 3. Detalles de entrega (referencian programacion_detalle).
+        entregaDetalleRepository.deleteByOrdenTrabajoId(id);
+
+        // 4. Programación y materiales (orden_materiales: cascade en BD).
+        programacionDetalleRepository.deleteByOrdenTrabajoId(id);
+        ordenMaterialRepository.deleteByOrdenTrabajoId(id);
+
+        // 5. La OT.
+        ordenRepository.delete(orden);
+
+        return ResponseEntity.ok(Map.of(
+            "mensaje", "OT #" + orden.getNumeroOT() + " eliminada"));
     }
 
     public static class OrdenTrabajoRequest {

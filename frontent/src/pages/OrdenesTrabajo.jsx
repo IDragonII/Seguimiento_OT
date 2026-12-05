@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/api'
 import { obtener } from '../api/catalogos'
-import { History, Package, Pencil } from 'lucide-react'
+import { History, Package, Pencil, Trash2 } from 'lucide-react'
 import Modal from '../components/Modal'
 import ImportarOTsModal from '../components/ImportarOTsModal'
 import Paginacion from '../components/panel/Paginacion'
@@ -40,6 +40,10 @@ export default function OrdenesTrabajo() {
   const [formAbierto, setFormAbierto] = useState(false)
   const [importarModal, setImportarModal] = useState(false)
   const [mensajeOk, setMensajeOk] = useState('')
+
+  const [otEliminar, setOtEliminar] = useState(null)
+  const [eliminarEnviando, setEliminarEnviando] = useState(false)
+  const [eliminarError, setEliminarError] = useState('')
 
   const [editando, setEditando] = useState(null)
   const [formEdit, setFormEdit] = useState({
@@ -101,6 +105,35 @@ export default function OrdenesTrabajo() {
       setHistorial({ orden, hist })
     } catch (err) {
       setError(err.message)
+    }
+  }
+
+  function abrirEliminar(orden) {
+    setOtEliminar(orden)
+    setEliminarError('')
+    setEliminarEnviando(false)
+  }
+
+  function cerrarEliminar() {
+    setOtEliminar(null)
+    setEliminarError('')
+    setEliminarEnviando(false)
+  }
+
+  async function confirmarEliminar(e) {
+    e.preventDefault()
+    const orden = otEliminar
+    if (!orden) return
+    setEliminarEnviando(true)
+    setEliminarError('')
+    try {
+      await api.del(`/ordenes-trabajo/${orden.id}`)
+      cerrarEliminar()
+      setMensajeOk(`OT #${orden.numeroOT} eliminada`)
+      cargar()
+    } catch (err) {
+      setEliminarError(err.message || 'No se pudo eliminar la OT')
+      setEliminarEnviando(false)
     }
   }
 
@@ -337,6 +370,15 @@ export default function OrdenesTrabajo() {
                             onClick={() => abrirEdicion(o)}
                           >
                             <Pencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-icono"
+                            title="Eliminar"
+                            aria-label="Eliminar"
+                            onClick={() => abrirEliminar(o)}
+                          >
+                            <Trash2 size={16} />
                           </button>
                         </>
                       )}
@@ -725,6 +767,54 @@ export default function OrdenesTrabajo() {
               </div>
             ))
           )}
+        </Modal>
+      )}
+
+      {otEliminar && (
+        <Modal
+          titulo={`Eliminar OT #${otEliminar.numeroOT} (${otEliminar.tipoOT?.nombre || ''})`}
+          onCerrar={cerrarEliminar}
+          ancho={520}
+        >
+          <form className="formulario" onSubmit={confirmarEliminar}>
+            <p style={{ marginBottom: 8 }}>
+              <strong>{otEliminar.apellidosNombre || 'Sin cliente'}</strong>
+              {otEliminar.categoria?.nombre ? ` · ${otEliminar.categoria.nombre}` : ''}
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: 14, marginBottom: 12 }}>
+              Se eliminará la OT y todo lo asociado: <strong>historial</strong>,
+              alertas, materiales, programación y registros de entrega
+              (incluidas las OT en el poder de un técnico). Estado actual:{' '}
+              <strong>{otEliminar.estado?.nombre || '—'}</strong>.
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: 14, marginBottom: 12 }}>
+              Esta acción no se puede deshacer.
+            </p>
+
+            {eliminarError && (
+              <div className="alerta-error" role="alert">
+                {eliminarError}
+              </div>
+            )}
+
+            <div className="acciones">
+              <button
+                className="btn btn-peligro"
+                type="submit"
+                disabled={eliminarEnviando}
+              >
+                {eliminarEnviando ? 'Eliminando…' : 'Eliminar'}
+              </button>
+              <button
+                className="btn btn-secundario"
+                type="button"
+                onClick={cerrarEliminar}
+                disabled={eliminarEnviando}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
     </>
