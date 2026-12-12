@@ -19,6 +19,7 @@ import * as XLSX from 'xlsx'
 import { api } from '../api/api'
 import { obtenerAlertas } from '../api/alertasCache'
 import Modal from '../components/Modal'
+import PaginacionPanel from '../components/panel/PaginacionPanel'
 import { ESTADOS_OT, coloresDe } from '../components/panel/estadosOT'
 
 interface UsuarioRef {
@@ -77,6 +78,10 @@ interface MovHistorial {
 }
 
 type Categoria = 'poder' | 'historial'
+
+// Entregas (grupos) por página: la página se calcula sobre los GRUPOS para
+// nunca partir una entrega entre dos páginas (rompería el chevron de colapso).
+const POR_PAGINA_GRUPOS = 10
 
 const CATEGORIAS: { key: Categoria; nombre: string }[] = [
   { key: 'poder', nombre: 'En mi poder' },
@@ -754,6 +759,7 @@ export default function CentroTrabajo() {
   const [hasta, setHasta] = useState('')
   const [orden, setOrden] = useState('reciente')
   const [vista, setVista] = useState<'lista' | 'fichas'>('fichas')
+  const [pagina, setPagina] = useState(0)
   // Por defecto los grupos de entrega arrancan OCULTOS: solo se despliegan
   // los que el técnico abre explícitamente (Set de claves expandidas).
   const [expandidos, setExpandidos] = useState<Set<string>>(new Set())
@@ -887,6 +893,15 @@ export default function CentroTrabajo() {
   const hoyDia = diaDeFecha(hoy)
   const ayerDia = diaDeFecha(new Date(hoy.getTime() - 86400000))
   const grupos = agruparPorEntrega(visibles, hoyDia, ayerDia)
+
+  // Solo se pintan las entregas de la página actual (los conteos, indicadores
+  // y el export siguen trabajando con el listado completo).
+  const totalPaginasGrupos = Math.max(1, Math.ceil(grupos.length / POR_PAGINA_GRUPOS))
+  const paginaGrupos = Math.min(pagina, totalPaginasGrupos - 1)
+  const gruposPagina = grupos.slice(
+    paginaGrupos * POR_PAGINA_GRUPOS,
+    paginaGrupos * POR_PAGINA_GRUPOS + POR_PAGINA_GRUPOS,
+  )
 
   // OT del período elegido en el modal de export (por fecha de entrega).
   // A diferencia de la toolbar, el export NO respeta búsqueda/tipo/estado:
@@ -1039,7 +1054,10 @@ export default function CentroTrabajo() {
                       type="button"
                       data-categoria={c.key}
                       aria-pressed={activa}
-                      onClick={() => setCategoria(c.key)}
+                      onClick={() => {
+                        setCategoria(c.key)
+                        setPagina(0)
+                      }}
                       className={
                         activa
                           ? 'appearance-none rounded-md border-0 bg-white px-3.5 py-1.5 text-sm font-semibold text-[#18283E] shadow-sm'
@@ -1067,7 +1085,10 @@ export default function CentroTrabajo() {
                   data-buscador
                   type="search"
                   value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
+                  onChange={(e) => {
+                    setBusqueda(e.target.value)
+                    setPagina(0)
+                  }}
                   placeholder="Buscar por Nº de OT"
                   className="w-full rounded-lg border border-[#E4E8EE] py-2 pl-9 pr-3 text-sm text-[#18283E] outline-none focus:border-[#3478C7] focus:ring-2 focus:ring-[#3478C7]/25"
                 />
@@ -1076,7 +1097,10 @@ export default function CentroTrabajo() {
               <select
                 data-filtro-tipo
                 value={tipoId}
-                onChange={(e) => setTipoId(e.target.value)}
+                onChange={(e) => {
+                  setTipoId(e.target.value)
+                  setPagina(0)
+                }}
                 className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
               >
                 <option value="">Todos los tipos</option>
@@ -1090,7 +1114,10 @@ export default function CentroTrabajo() {
               <select
                 data-filtro-estado
                 value={estadoFiltro}
-                onChange={(e) => setEstadoFiltro(e.target.value)}
+                onChange={(e) => {
+                  setEstadoFiltro(e.target.value)
+                  setPagina(0)
+                }}
                 className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
               >
                 <option value="">Todos los estados</option>
@@ -1105,7 +1132,10 @@ export default function CentroTrabajo() {
                 <select
                   data-filtro-tecnico
                   value={tecnicoFiltro}
-                  onChange={(e) => setTecnicoFiltro(e.target.value)}
+                  onChange={(e) => {
+                    setTecnicoFiltro(e.target.value)
+                    setPagina(0)
+                  }}
                   className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
                 >
                   <option value="">Todos los técnicos</option>
@@ -1123,7 +1153,10 @@ export default function CentroTrabajo() {
                   data-filtro-desde
                   type="date"
                   value={desde}
-                  onChange={(e) => setDesde(e.target.value)}
+                  onChange={(e) => {
+                    setDesde(e.target.value)
+                    setPagina(0)
+                  }}
                   className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2 py-1.5 text-xs text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
                 />
               </label>
@@ -1133,7 +1166,10 @@ export default function CentroTrabajo() {
                   data-filtro-hasta
                   type="date"
                   value={hasta}
-                  onChange={(e) => setHasta(e.target.value)}
+                  onChange={(e) => {
+                    setHasta(e.target.value)
+                    setPagina(0)
+                  }}
                   className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2 py-1.5 text-xs text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
                 />
               </label>
@@ -1141,7 +1177,10 @@ export default function CentroTrabajo() {
               <select
                 data-orden
                 value={orden}
-                onChange={(e) => setOrden(e.target.value)}
+                onChange={(e) => {
+                  setOrden(e.target.value)
+                  setPagina(0)
+                }}
                 className="col-span-2 w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:col-span-1 md:w-auto"
               >
                 <option value="reciente">Más reciente</option>
@@ -1200,6 +1239,17 @@ export default function CentroTrabajo() {
               </div>
             </div>
 
+            {grupos.length > 0 && (
+              <div className="flex justify-end px-1">
+                <PaginacionPanel
+                  page={paginaGrupos}
+                  size={POR_PAGINA_GRUPOS}
+                  total={grupos.length}
+                  setPage={setPagina}
+                />
+              </div>
+            )}
+
             {vaciaCategoria && (
               <div
                 data-lista-vacia
@@ -1222,7 +1272,7 @@ export default function CentroTrabajo() {
 
             {visibles.length > 0 && vista === 'lista' && (
               <div className="overflow-hidden rounded-xl border border-[#E4E8EE] bg-white">
-                {grupos.map((g) => {
+                {gruposPagina.map((g) => {
                   const oculto = !expandidos.has(g.clave)
                   return (
                     <div key={g.clave}>
@@ -1300,7 +1350,7 @@ export default function CentroTrabajo() {
 
             {visibles.length > 0 && vista === 'fichas' && (
               <div className="space-y-4">
-                {grupos.map((g) => {
+                {gruposPagina.map((g) => {
                   const oculto = !expandidos.has(g.clave)
                   return (
                     <div key={g.clave} className="space-y-2.5">

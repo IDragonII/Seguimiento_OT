@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ClipboardList, History, PackageCheck, Search, Undo2, User } from 'lucide-react'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
+import PaginacionPanel from '../components/panel/PaginacionPanel'
 import { coloresDe } from '../components/panel/estadosOT'
 
 interface UsuarioRef {
@@ -53,6 +54,9 @@ const ACCIONES: Record<string, string> = {
   PROGRAMACION_EJECUCION: 'Programación para ejecución',
   ALERTA_VENCIMIENTO: 'Alerta de vencimiento',
 }
+
+// Filas por página en la vista (la lista no se pinta entera de golpe).
+const POR_PAGINA = 15
 
 function fechaCorta(iso?: string | null): string | undefined {
   if (!iso) return undefined
@@ -282,6 +286,7 @@ export default function MisDevoluciones() {
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('')
   const [orden, setOrden] = useState('reciente')
+  const [pagina, setPagina] = useState(0)
   const [seleccion, setSeleccion] = useState<DetalleMisOT | null>(null)
   const esJefe = api.getUsuario()?.rol === 'TECNICO_JEFE'
 
@@ -321,6 +326,11 @@ export default function MisDevoluciones() {
   const hayFiltros = Boolean(busqueda || filtroEstado)
   const vaciaTotal = devoluciones.length === 0
   const vaciaFiltrada = !vaciaTotal && visibles.length === 0
+
+  // Solo se pinta la página actual (el conteo de resultados sigue siendo global).
+  const totalPaginas = Math.max(1, Math.ceil(visibles.length / POR_PAGINA))
+  const paginaActual = Math.min(pagina, totalPaginas - 1)
+  const paginaItems = visibles.slice(paginaActual * POR_PAGINA, paginaActual * POR_PAGINA + POR_PAGINA)
 
   return (
     <main className="flex-1 px-4 py-5 sm:px-6 lg:px-8 xl:px-10">
@@ -396,7 +406,10 @@ export default function MisDevoluciones() {
                   data-buscador
                   type="search"
                   value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
+                  onChange={(e) => {
+                    setBusqueda(e.target.value)
+                    setPagina(0)
+                  }}
                   placeholder="Buscar por Nº de OT"
                   className="w-full rounded-lg border border-[#E4E8EE] py-2 pl-9 pr-3 text-sm text-[#18283E] outline-none focus:border-[#3478C7] focus:ring-2 focus:ring-[#3478C7]/25"
                 />
@@ -405,7 +418,10 @@ export default function MisDevoluciones() {
               <select
                 data-filtro-devolucion
                 value={filtroEstado}
-                onChange={(e) => setFiltroEstado(e.target.value)}
+                onChange={(e) => {
+                  setFiltroEstado(e.target.value)
+                  setPagina(0)
+                }}
                 className="rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
               >
                 <option value="">Todas las devoluciones</option>
@@ -416,7 +432,10 @@ export default function MisDevoluciones() {
               <select
                 data-orden
                 value={orden}
-                onChange={(e) => setOrden(e.target.value)}
+                onChange={(e) => {
+                  setOrden(e.target.value)
+                  setPagina(0)
+                }}
                 className="rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7]"
               >
                 <option value="reciente">Más reciente</option>
@@ -425,9 +444,17 @@ export default function MisDevoluciones() {
                 <option value="num-desc">Nº de OT ↓</option>
               </select>
 
-              <span data-resultados className="ml-auto text-xs font-medium text-[#718096]">
-                {visibles.length} resultado{visibles.length === 1 ? '' : 's'}
-              </span>
+              <div className="ml-auto flex items-center gap-2.5">
+                <span data-resultados className="text-xs font-medium text-[#718096]">
+                  {visibles.length} resultado{visibles.length === 1 ? '' : 's'}
+                </span>
+                <PaginacionPanel
+                  page={paginaActual}
+                  size={POR_PAGINA}
+                  total={visibles.length}
+                  setPage={setPagina}
+                />
+              </div>
             </div>
 
             {vaciaFiltrada && (
@@ -443,7 +470,7 @@ export default function MisDevoluciones() {
 
             {visibles.length > 0 && (
               <div className="overflow-hidden rounded-xl border border-[#E4E8EE] bg-white">
-                {visibles.map((d) => {
+                {paginaItems.map((d) => {
                   const ot = d.ordenTrabajo
                   const estado = ot?.estado?.nombre ?? ''
                   const num = ot?.numeroOT ?? 0
