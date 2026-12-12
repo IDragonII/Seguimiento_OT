@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ClipboardList, History, ListChecks, Search } from 'lucide-react'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
+import PaginacionPanel from '../components/panel/PaginacionPanel'
 import { coloresDe } from '../components/panel/estadosOT'
 
 interface UsuarioRef {
@@ -55,7 +56,14 @@ const COLOR_ACCION: Record<string, string> = {
   ALERTA_VENCIMIENTO: '#DC2626',
 }
 
-const HACE_7_DIAS = Date.now() - 7 * 86400000
+// Página del servidor y mapeo del select de orden → parámetro sort de la API.
+const POR_PAGINA = 15
+const SORTS: Record<string, string> = {
+  reciente: 'fecha,desc',
+  antiguo: 'fecha,asc',
+  'num-asc': 'ordenTrabajo.numeroOT,asc',
+  'num-desc': 'ordenTrabajo.numeroOT,desc',
+}
 
 function fechaCorta(iso?: string | null): string | undefined {
   if (!iso) return undefined
@@ -262,50 +270,63 @@ function DetalleMovimiento({ mov, onCerrar }: { mov: MovHistorial; onCerrar: () 
 
 export default function MiHistorial() {
   const [items, setItems] = useState<MovHistorial[] | null>(null)
+  const [total, setTotal] = useState(0)
+  const [otsDistintas, setOtsDistintas] = useState(0)
+  const [ultimos7, setUltimos7] = useState(0)
+  const [pagina, setPagina] = useState(0)
   const [error, setError] = useState('')
   const [busqueda, setBusqueda] = useState('')
+  const [busquedaQ, setBusquedaQ] = useState('')
   const [filtroAccion, setFiltroAccion] = useState('')
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [orden, setOrden] = useState('reciente')
   const [seleccion, setSeleccion] = useState<MovHistorial | null>(null)
 
+  // Debounce del buscador: una petición por consulta, no por tecla.
   useEffect(() => {
+    const t = setTimeout(() => setBusquedaQ(busqueda), 250)
+    return () => clearTimeout(t)
+  }, [busqueda])
+
+  // Al cambiar un filtro u el orden se vuelve a la primera página.
+  useEffect(() => {
+    setPagina(0)
+  }, [busquedaQ, filtroAccion, desde, hasta, orden])
+
+  // El servidor pagina, filtra y ordena: solo se pide una página de 15.
+  useEffect(() => {
+    let vivo = true
+    const params = new URLSearchParams()
+    params.set('page', String(pagina))
+    params.set('size', String(POR_PAGINA))
+    params.set('sort', SORTS[orden] ?? SORTS.reciente)
+    if (busquedaQ.trim()) params.set('numeroOT', busquedaQ.trim())
+    if (filtroAccion) params.set('accion', filtroAccion)
+    if (desde) params.set('desde', desde)
+    if (hasta) params.set('hasta', hasta)
     api
-      .get('/ordenes-trabajo/mis-historial')
-      .then((lista: MovHistorial[]) => setItems(lista))
-      .catch((err: Error) => setError(err.message || 'No se pudo cargar tu historial'))
-  }, [])
+      .get(`/ordenes-trabajo/mis-historial?${params}`)
+      .then((r: { contenido?: MovHistorial[]; total?: number; otsDistintas?: number; ultimos7dias?: number }) => {
+        if (!vivo) return
+        setItems(Array.isArray(r?.contenido) ? r.contenido : [])
+        setTotal(Number(r?.total) || 0)
+        setOtsDistintas(Number(r?.otsDistintas) || 0)
+        setUltimos7(Number(r?.ultimos7dias) || 0)
+        setError('')
+      })
+      .catch((err: Error) => {
+        if (vivo) setError(err.message || 'No se pudo cargar tu historial')
+      })
+    return () => {
+      vivo = false
+    }
+  }, [pagina, busquedaQ, filtroAccion, desde, hasta, orden])
 
   const movimientos = items ?? []
-  const otsDistintas = new Set(movimientos.map((m) => m.ordenTrabajo?.id)).size
-  const recientes = movimientos.filter((m) => new Date(m.fecha).getTime() >= HACE_7_DIAS).length
-
-  const filtrados = movimientos.filter((m) => {
-    const num = String(m.ordenTrabajo?.numeroOT ?? '')
-    if (busqueda && !num.includes(busqueda.trim())) return false
-    if (filtroAccion && m.accion !== filtroAccion) return false
-    if (desde && m.fecha.slice(0, 10) < desde) return false
-    if (hasta && m.fecha.slice(0, 10) > hasta) return false
-    return true
-  })
-
-  const visibles = [...filtrados].sort((a, b) => {
-    switch (orden) {
-      case 'antiguo':
-        return a.fecha.localeCompare(b.fecha)
-      case 'num-asc':
-        return (a.ordenTrabajo?.numeroOT ?? 0) - (b.ordenTrabajo?.numeroOT ?? 0)
-      case 'num-desc':
-        return (b.ordenTrabajo?.numeroOT ?? 0) - (a.ordenTrabajo?.numeroOT ?? 0)
-      default:
-        return b.fecha.localeCompare(a.fecha)
-    }
-  })
-
   const hayFiltros = Boolean(busqueda || filtroAccion || desde || hasta)
-  const vaciaTotal = movimientos.length === 0
-  const vaciaFiltrada = !vaciaTotal && visibles.length === 0
+  const vaciaTotal = items !== null && total === 0 && !hayFiltros
+  const vaciaFiltrada = items !== null && total === 0 && hayFiltros
 
   return (
     <main className="flex-1 px-4 py-5 sm:px-6 lg:px-8 xl:px-10">
@@ -319,7 +340,7 @@ export default function MiHistorial() {
             <Indicador
               id="TOTAL"
               icono={ListChecks}
-              valor={movimientos.length}
+              valor={total}
               etiqueta="Movimientos"
               color="#3478C7"
             />
@@ -333,7 +354,7 @@ export default function MiHistorial() {
             <Indicador
               id="SEMANA"
               icono={History}
-              valor={recientes}
+              valor={ultimos7}
               etiqueta="Últimos 7 días"
               color="#D97706"
             />
@@ -364,7 +385,7 @@ export default function MiHistorial() {
           </div>
         )}
 
-        {items !== null && !vaciaTotal && (
+        {items !== null && (total > 0 || hayFiltros) && (
           <>
             <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#E4E8EE] bg-white px-4 py-3">
               <div className="relative min-w-[170px] flex-1">
@@ -426,9 +447,17 @@ export default function MiHistorial() {
                 <option value="num-desc">Nº de OT ↓</option>
               </select>
 
-              <span data-resultados className="ml-auto text-xs font-medium text-[#718096]">
-                {visibles.length} resultado{visibles.length === 1 ? '' : 's'}
-              </span>
+              <div className="ml-auto flex items-center gap-2.5">
+                <span data-resultados className="text-xs font-medium text-[#718096]">
+                  {total} resultado{total === 1 ? '' : 's'}
+                </span>
+                <PaginacionPanel
+                  page={pagina}
+                  size={POR_PAGINA}
+                  total={total}
+                  setPage={setPagina}
+                />
+              </div>
             </div>
 
             {vaciaFiltrada && (
@@ -442,9 +471,9 @@ export default function MiHistorial() {
               </div>
             )}
 
-            {visibles.length > 0 && (
+            {movimientos.length > 0 && (
               <div className="overflow-hidden rounded-xl border border-[#E4E8EE] bg-white">
-                {visibles.map((m) => {
+                {movimientos.map((m) => {
                   const ot = m.ordenTrabajo
                   const num = ot?.numeroOT ?? 0
                   return (

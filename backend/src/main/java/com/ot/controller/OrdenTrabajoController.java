@@ -2,13 +2,20 @@ package com.ot.controller;
 
 import com.ot.model.*;
 import com.ot.repository.*;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -378,15 +385,92 @@ public class OrdenTrabajoController {
         return ResponseEntity.ok(ordenRepository.findById(id).orElse(saved));
     }
 
+    /**
+     * Historial paginado del usuario autenticado: el TÉCNICO_JEFE ve todos los
+     * movimientos y el técnico solo los de las OTs donde fue técnico (mismo
+     * alcance que findByOrdenesDeTecnico). Filtros (nº OT, acción, fechas) y
+     * orden se resuelven en el servidor para no traer el historial completo.
+     */
     @GetMapping("/mis-historial")
-    public ResponseEntity<List<HistorialOT>> getMisHistorial(Authentication auth) {
+    public ResponseEntity<?> getMisHistorial(
+            Authentication auth,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "15") int size,
+            @RequestParam(required = false) String numeroOT,
+            @RequestParam(required = false) String accion,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(defaultValue = "fecha,desc") String sort) {
         Usuario usuario = usuarioRepository.findByEmail(auth.getName()).orElseThrow();
-        // El TÉCNICO_JEFE ve el historial completo (todos los movimientos).
-        if ("TECNICO_JEFE".equals(usuario.getRol().getNombre())) {
-            return ResponseEntity.ok(
-                historialRepository.findAll(Sort.by("fecha").descending()));
+        boolean esJefe = "TECNICO_JEFE".equals(usuario.getRol().getNombre());
+
+        // Nº de OT: se busca parcialmente (mismo "includes" que antes, pero en
+        // el servidor). Un valor no numérico simplemente no coincide con nada.
+        String numero = (numeroOT == null || numeroOT.isBlank()) ? null : numeroOT.trim();
+
+        Specification<HistorialOT> spec =
+            specHistorial(usuario, esJefe, numero, accion, desde, hasta);
+
+        // Orden permitido: fecha (asc/desc) u ordenTrabajo.numeroOT (asc/desc).
+        Sort orden = Sort.by(Sort.Direction.DESC, "fecha");
+        if (sort != null && !sort.isBlank()) {
+            String[] partes = sort.split(",");
+            String prop = partes[0].trim();
+            boolean asc = partes.length > 1 && "asc".equalsIgnoreCase(partes[1].trim());
+            if ("fecha".equals(prop) || "ordenTrabajo.numeroOT".equals(prop)) {
+                orden = Sort.by(asc ? Sort.Direction.ASC : Sort.Direction.DESC, prop);
+            }
         }
-        return ResponseEntity.ok(historialRepository.findByOrdenesDeTecnico(usuario.getId()));
+
+        int pagina = Math.max(0, page);
+        int tamano = Math.min(Math.max(1, size), 100);
+        var resultado = historialRepository.findAll(spec, PageRequest.of(pagina, tamano, orden));
+
+        long otsDistintas = esJefe
+            ? historialRepository.countOtsDistintas()
+            : historialRepository.countOtsDistintasDeTecnico(usuario.getId());
+        long ultimos7dias = historialRepository.count(spec.and((root, query, cb) ->
+            cb.greaterThanOrEqualTo(root.get("fecha"), LocalDateTime.now().minusDays(7))));
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("contenido", resultado.getContent());
+        resp.put("total", resultado.getTotalElements());
+        resp.put("totalPaginas", resultado.getTotalPages());
+        resp.put("pagina", resultado.getNumber());
+        resp.put("otsDistintas", otsDistintas);
+        resp.put("ultimos7dias", ultimos7dias);
+        return ResponseEntity.ok(resp);
+    }
+
+    /** Alcance + filtros de /mis-historial (el Specification se reutiliza para el conteo). */
+    private Specification<HistorialOT> specHistorial(
+            Usuario usuario, boolean esJefe, String numero, String accion,
+            LocalDate desde, LocalDate hasta) {
+        return (root, query, cb) -> {
+            List<Predicate> ps = new ArrayList<>();
+            if (!esJefe) {
+                Subquery<Long> sq = query.subquery(Long.class);
+                Root<EntregaDetalle> det = sq.from(EntregaDetalle.class);
+                sq.select(det.get("ordenTrabajo").get("id"));
+                sq.where(cb.equal(det.get("tecnico").get("id"), usuario.getId()));
+                ps.add(root.get("ordenTrabajo").get("id").in(sq));
+            }
+            if (numero != null) {
+                ps.add(cb.like(
+                    cb.function("str", String.class, root.get("ordenTrabajo").get("numeroOT")),
+                    "%" + numero + "%"));
+            }
+            if (accion != null && !accion.isBlank()) {
+                ps.add(cb.equal(root.get("accion"), accion.trim()));
+            }
+            if (desde != null) {
+                ps.add(cb.greaterThanOrEqualTo(root.get("fecha"), desde.atStartOfDay()));
+            }
+            if (hasta != null) {
+                ps.add(cb.lessThan(root.get("fecha"), hasta.plusDays(1).atStartOfDay()));
+            }
+            return cb.and(ps.toArray(new Predicate[0]));
+        };
     }
 
     /**
