@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardList, History, PackageCheck, Search, Undo2 } from 'lucide-react'
+import { ClipboardList, History, PackageCheck, Search, Undo2, User } from 'lucide-react'
 import { api } from '../api/api'
 import Modal from '../components/Modal'
 import { coloresDe } from '../components/panel/estadosOT'
@@ -220,6 +220,7 @@ function DetalleDevolucion({
           Datos de la devolución
         </h3>
         <dl className="mb-4">
+          <Fila label="Técnico" valor={nombreDe(detalle.tecnico)} />
           <Fila label="Categoría" valor={ot?.categoria?.nombre} />
           <Fila label="Descripción" valor={ot?.descripcion} />
           <Fila label="Fecha de solicitud" valor={fechaHora(detalle.fechaDevolucion)} />
@@ -282,6 +283,7 @@ export default function MisDevoluciones() {
   const [filtroEstado, setFiltroEstado] = useState('')
   const [orden, setOrden] = useState('reciente')
   const [seleccion, setSeleccion] = useState<DetalleMisOT | null>(null)
+  const esJefe = api.getUsuario()?.rol === 'TECNICO_JEFE'
 
   useEffect(() => {
     api
@@ -326,7 +328,11 @@ export default function MisDevoluciones() {
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E4E8EE] bg-white px-5 py-4 shadow-[0_4px_18px_rgba(24,40,62,0.07)]">
           <div className="min-w-[240px]">
             <h1 className="text-2xl font-bold text-[#18283E]">Mis devoluciones</h1>
-            <p className="mt-0.5 text-sm text-[#718096]">Tus devoluciones registradas</p>
+            <p className="mt-0.5 text-sm text-[#718096]">
+              {esJefe
+                ? 'Devoluciones registradas por los técnicos'
+                : 'Tus devoluciones registradas'}
+            </p>
           </div>
           <div data-indicadores className="flex flex-wrap items-center gap-y-3 divide-x divide-[#E4E8EE]">
             <Indicador
@@ -459,6 +465,15 @@ export default function MisDevoluciones() {
                       </div>
                       <BadgeDevolucion recibidoPor={d.recibidoPor} />
                       <BadgeEstado estado={estado} />
+                      {esJefe && (
+                        <span
+                          data-chip-tecnico
+                          className="inline-flex max-w-[190px] items-center gap-1.5 rounded-full bg-[#E3EFFC] px-2.5 py-0.5 text-[11px] font-bold text-[#2C6BB5]"
+                        >
+                          <User size={11} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{nombreDe(d.tecnico) || '—'}</span>
+                        </span>
+                      )}
                       <div className="min-w-[130px] flex-1 truncate text-xs text-[#55657A]">
                         <span className="font-medium text-[#718096]">Solicitud: </span>
                         {fechaHora(d.fechaDevolucion) || '—'}

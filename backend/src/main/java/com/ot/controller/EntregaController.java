@@ -295,9 +295,11 @@ public class EntregaController {
     @GetMapping("/mis-ot")
     public ResponseEntity<List<Map<String, Object>>> getMisOT(Authentication auth) {
         Usuario usuario = usuarioRepository.findByEmail(auth.getName()).orElseThrow();
-        // 1. Detalles del técnico ordenados por entrega más reciente.
-        List<EntregaDetalle> detalles =
-            detalleRepository.findByTecnicoIdOrderByFechaCreacionDesc(usuario.getId());
+        // 1. Detalles ordenados por entrega más reciente. El TÉCNICO_JEFE ve la
+        //    bandeja global (todos los técnicos); el técnico, solo la suya.
+        List<EntregaDetalle> detalles = "TECNICO_JEFE".equals(usuario.getRol().getNombre())
+            ? detalleRepository.findAllConTecnicoOrderByFechaCreacionDesc()
+            : detalleRepository.findByTecnicoIdOrderByFechaCreacionDesc(usuario.getId());
 
         // 2. Fechas de programación (batch: 1 query para todas las OT de la bandeja)
         List<Long> ordenIds = detalles.stream().map(d -> d.getOrdenTrabajo().getId()).toList();

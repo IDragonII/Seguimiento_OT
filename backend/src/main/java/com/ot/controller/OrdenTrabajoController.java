@@ -2,6 +2,7 @@ package com.ot.controller;
 
 import com.ot.model.*;
 import com.ot.repository.*;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -380,6 +381,11 @@ public class OrdenTrabajoController {
     @GetMapping("/mis-historial")
     public ResponseEntity<List<HistorialOT>> getMisHistorial(Authentication auth) {
         Usuario usuario = usuarioRepository.findByEmail(auth.getName()).orElseThrow();
+        // El TÉCNICO_JEFE ve el historial completo (todos los movimientos).
+        if ("TECNICO_JEFE".equals(usuario.getRol().getNombre())) {
+            return ResponseEntity.ok(
+                historialRepository.findAll(Sort.by("fecha").descending()));
+        }
         return ResponseEntity.ok(historialRepository.findByOrdenesDeTecnico(usuario.getId()));
     }
 

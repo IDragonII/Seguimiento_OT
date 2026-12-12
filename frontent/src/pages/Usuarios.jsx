@@ -5,7 +5,7 @@ import Modal from '../components/Modal'
 
 const VACIO = { nombres: '', apellidos: '', email: '', password: '', rol: '' }
 
-const ROLES = ['ADMIN', 'FACTIBILIZADOR', 'INSTALADOR', 'TECNICO', 'CONSULTOR']
+const ROLES = ['ADMIN', 'FACTIBILIZADOR', 'INSTALADOR', 'TECNICO', 'TECNICO_JEFE', 'CONSULTOR']
 
 export default function Usuarios() {
   const [usuarios, setUsuarios] = useState([])

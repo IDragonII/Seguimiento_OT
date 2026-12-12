@@ -34,6 +34,11 @@ public interface EntregaDetalleRepository extends JpaRepository<EntregaDetalle, 
     // Bandeja del técnico ordenada por fecha de entrega (más reciente primero).
     List<EntregaDetalle> findByTecnicoIdOrderByFechaCreacionDesc(Long tecnicoId);
 
+    // Bandeja global del TÉCNICO_JEFE: todos los técnicos, más reciente primero.
+    @Query("SELECT d FROM EntregaDetalle d JOIN FETCH d.tecnico JOIN FETCH d.ordenTrabajo "
+         + "WHERE d.tecnico IS NOT NULL ORDER BY d.fechaCreacion DESC")
+    List<EntregaDetalle> findAllConTecnicoOrderByFechaCreacionDesc();
+
     // Último técnico que tuvo una OT (fallback de "responsable" en /buscar).
     List<EntregaDetalle> findByOrdenTrabajoIdOrderByFechaCreacionDesc(Long ordenTrabajoId);
 

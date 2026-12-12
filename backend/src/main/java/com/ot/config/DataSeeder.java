@@ -63,6 +63,7 @@ public class DataSeeder implements ApplicationRunner {
 
         // Roles nuevos sobre una BD ya sembrada (idempotente).
         crearRolSiFalta("INSTALADOR", "Programa para ejecución las OT devueltas");
+        crearRolSiFalta("TECNICO_JEFE", "Supervisa todas las entregas y técnicos");
 
         if (estadoOTRepository.count() == 0) {
             List.of(

@@ -331,6 +331,23 @@ function ChipUbicacion({
   )
 }
 
+/**
+ * Chip con el nombre del técnico responsable (para el TÉCNICO_JEFE: visible
+ * en cada fila/ficha aunque la OT ya haya vuelto a la oficina).
+ */
+function ChipTecnico({ nombre }: { nombre?: string }) {
+  if (!nombre) return null
+  return (
+    <span
+      data-chip-tecnico
+      className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#E3EFFC] px-2.5 py-1 text-xs font-semibold text-[#2C6BB5]"
+    >
+      <User size={12} className="shrink-0" aria-hidden="true" />
+      <span className="truncate">{nombre}</span>
+    </span>
+  )
+}
+
 function Indicador({
   id,
   icono: Icono,
@@ -525,6 +542,11 @@ function Expediente({
   const col = coloresDe(estado)
   const cat = categoriaDe(detalle)
 
+  // El TÉCNICO_JEFE es solo lectura en las OT de otros técnicos: la acción
+  // de devolución solo se ofrece cuando la OT está en poder del usuario.
+  const sesion = api.getUsuario()
+  const esSuya = sesion?.rol !== 'TECNICO_JEFE' || detalle.tecnico?.id === sesion?.id
+
   useEffect(() => {
     if (!otId) return
     let vivo = true
@@ -678,7 +700,7 @@ function Expediente({
         </div>
 
         <div className="mt-4 flex items-center justify-end gap-3 border-t border-[#EEF1F5] pt-4">
-          {cat === 'poder' && (
+          {cat === 'poder' && esSuya && (
             <button type="button" data-accion-devolucion className="btn" onClick={onSolicitar}>
               <Undo2 size={15} aria-hidden="true" />
               Solicitar devolución
@@ -708,18 +730,26 @@ export default function CentroTrabajo() {
   const [error, setError] = useState('')
   const [tipos, setTipos] = useState<TipoOT[]>([])
   const [alertasOt, setAlertasOt] = useState<Set<number>>(new Set())
-  const [usuario] = useState<{ nombres?: string; apellidos?: string } | null>(() => {
+  const [usuario] = useState<{
+    id?: number
+    nombres?: string
+    apellidos?: string
+    rol?: string
+  } | null>(() => {
     try {
       return api.getUsuario()
     } catch {
       return null
     }
   })
+  // El TÉCNICO_JEFE ve la bandeja global de todos los técnicos.
+  const esJefe = usuario?.rol === 'TECNICO_JEFE'
 
   const [categoria, setCategoria] = useState<Categoria>('poder')
   const [busqueda, setBusqueda] = useState('')
   const [tipoId, setTipoId] = useState('')
   const [estadoFiltro, setEstadoFiltro] = useState('')
+  const [tecnicoFiltro, setTecnicoFiltro] = useState('')
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [orden, setOrden] = useState('reciente')
@@ -785,11 +815,25 @@ export default function CentroTrabajo() {
 
   const enCategoria = (items ?? []).filter((d) => categoriaDe(d) === categoria)
 
+  // Técnicos únicos presentes en la bandeja (para el filtro del jefe).
+  const tecnicosBandeja = (() => {
+    const mapa = new Map<number, string>()
+    for (const d of items ?? []) {
+      if (d.tecnico?.id != null && !mapa.has(d.tecnico.id)) {
+        mapa.set(d.tecnico.id, nombreDe(d.tecnico) ?? `Técnico ${d.tecnico.id}`)
+      }
+    }
+    return [...mapa.entries()]
+      .map(([id, nombre]) => ({ id, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  })()
+
   const filtradas = enCategoria.filter((d) => {
     const num = String(d.ordenTrabajo?.numeroOT ?? '')
     if (busqueda && !num.includes(busqueda.trim())) return false
     if (tipoId && String(d.ordenTrabajo?.tipoOT?.id ?? '') !== tipoId) return false
     if (estadoFiltro && estadoDe(d) !== estadoFiltro) return false
+    if (tecnicoFiltro && String(d.tecnico?.id ?? '') !== tecnicoFiltro) return false
     if (desde || hasta) {
       const ancla = anclaDe(d)
       if (!ancla) return false
@@ -836,7 +880,7 @@ export default function CentroTrabajo() {
   })
   const hoyTexto = hoyLargo.charAt(0).toUpperCase() + hoyLargo.slice(1)
 
-  const hayFiltros = Boolean(busqueda || tipoId || estadoFiltro || desde || hasta)
+  const hayFiltros = Boolean(busqueda || tipoId || estadoFiltro || tecnicoFiltro || desde || hasta)
   const vaciaCategoria = enCategoria.length === 0
   const vaciaFiltrada = !vaciaCategoria && visibles.length === 0
 
@@ -926,7 +970,9 @@ export default function CentroTrabajo() {
           <div className="min-w-[240px]">
             <h1 className="text-2xl font-bold text-[#18283E]">Centro de trabajo</h1>
             <p className="mt-0.5 text-sm text-[#718096]">
-              Gestiona tus órdenes asignadas y controla tus actividades
+              {esJefe
+                ? 'Supervisa todas las entregas y los técnicos responsables'
+                : 'Gestiona tus órdenes asignadas y controla tus actividades'}
             </p>
             <p className="mt-1.5 text-xs text-[#A0AEC0]">
               Bienvenido a tu espacio de operaciones
@@ -974,7 +1020,9 @@ export default function CentroTrabajo() {
           <div className="rounded-xl border border-dashed border-[#CBD5E0] bg-white p-10 text-center">
             <ClipboardList size={40} strokeWidth={1.5} className="mx-auto text-[#A0AEC0]" />
             <p className="mt-3 text-sm font-medium text-[#55657A]">
-              No tienes órdenes de trabajo asignadas.
+              {esJefe
+                ? 'No hay entregas registradas.'
+                : 'No tienes órdenes de trabajo asignadas.'}
             </p>
           </div>
         )}
@@ -998,7 +1046,10 @@ export default function CentroTrabajo() {
                           : 'appearance-none rounded-md border-0 bg-transparent px-3.5 py-1.5 text-sm font-medium text-[#718096] hover:text-[#18283E]'
                       }
                     >
-                      {c.nombre} ({conteo(c.key)})
+                      {esJefe && c.key === 'poder'
+                        ? 'En poder de técnicos'
+                        : c.nombre}{' '}
+                      ({conteo(c.key)})
                     </button>
                   )
                 })}
@@ -1049,6 +1100,22 @@ export default function CentroTrabajo() {
                   </option>
                 ))}
               </select>
+
+              {esJefe && tecnicosBandeja.length > 1 && (
+                <select
+                  data-filtro-tecnico
+                  value={tecnicoFiltro}
+                  onChange={(e) => setTecnicoFiltro(e.target.value)}
+                  className="w-full min-w-0 rounded-lg border border-[#E4E8EE] bg-white px-2.5 py-2 text-sm text-[#18283E] outline-none focus:border-[#3478C7] md:w-auto"
+                >
+                  <option value="">Todos los técnicos</option>
+                  {tecnicosBandeja.map((t) => (
+                    <option key={t.id} value={String(t.id)}>
+                      {t.nombre}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[#718096] md:flex-row md:items-center md:gap-1.5">
                 Desde
@@ -1195,6 +1262,11 @@ export default function CentroTrabajo() {
                               <div className="flex min-w-[130px] flex-1 items-center truncate text-xs text-[#55657A]">
                                 <ChipUbicacion ubicacion={ot?.ubicacion} tecnico={d.tecnico} />
                               </div>
+                              {esJefe && (
+                                <div className="flex min-w-0 max-w-[190px] items-center">
+                                  <ChipTecnico nombre={nombreDe(d.tecnico)} />
+                                </div>
+                              )}
                               <div
                                 className="min-w-[140px] max-w-[260px] flex-1 truncate text-xs text-[#55657A]"
                                 title={ot?.apellidosNombre || ''}
@@ -1284,6 +1356,11 @@ export default function CentroTrabajo() {
                                       tecnico={d.tecnico}
                                     />
                                   </div>
+                                  {esJefe && (
+                                    <div>
+                                      <ChipTecnico nombre={nombreDe(d.tecnico)} />
+                                    </div>
+                                  )}
                                   <div>
                                     Entrega:{' '}
                                     <span className="font-medium">

@@ -179,6 +179,8 @@ public class AuthController {
         return switch (rol) {
             case "TECNICO" -> List.of(
                 "mis-ordenes", "mis-devoluciones", "mi-historial");
+            case "TECNICO_JEFE" -> List.of(
+                "mis-ordenes", "mis-devoluciones", "mi-historial");
             case "CONSULTOR" -> List.of(
                 "ordenes-trabajo", "entregas", "devoluciones",
                 "seguimiento", "historial", "reportes");
