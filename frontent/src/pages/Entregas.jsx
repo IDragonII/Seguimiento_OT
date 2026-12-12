@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Eye, Pencil, PackageCheck, RotateCcw, Trash2 } from 'lucide-react'
-import * as XLSX from 'xlsx'
 import { api } from '../api/api'
+import {
+  bandaSeccion,
+  cerrarHoja,
+  crearHoja,
+  crearLibro,
+  descargarExcel,
+  encabezadoReporte,
+  fechaDe,
+  filaDatos,
+  filaEncabezados,
+  filaTotales,
+} from '../api/excelDiseno'
 import Modal from '../components/Modal'
 
 function badgeEstado(nombre) {
@@ -26,12 +37,36 @@ function periodoPorDefecto() {
   }
 }
 
-function formatearFecha(valor) {
+// Fecha y hora en formato fijo del diseño (dd/mm/yyyy hh:mm), independiente
+// del locale del navegador (para no mezclar 12/24 h ni a.m./p.m. en los títulos
+// de sección del export).
+function fechaCortaHora(valor) {
   if (!valor) return ''
   const d = new Date(valor)
   if (Number.isNaN(d.getTime())) return String(valor)
-  return d.toLocaleString()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+// Columnas del export "Entregas" con el diseño del reporte (bandas, zebra y
+// bordes); el ancho es un piso que el contenido puede agrandar (máx. 48).
+const COLUMNAS_EXPORT = [
+  { nombre: 'N° Entrega', tipo: 'centro', ancho: 11 },
+  { nombre: 'Fecha entrega', tipo: 'fecha', ancho: 18 },
+  { nombre: 'Entregada por', ancho: 24 },
+  { nombre: 'Observación', ancho: 28 },
+  { nombre: 'N° OT', tipo: 'centro', ancho: 9 },
+  { nombre: 'Tipo', ancho: 22 },
+  { nombre: 'Categoría', ancho: 13 },
+  { nombre: 'Cliente', ancho: 28 },
+  { nombre: 'Descripción', ancho: 30 },
+  { nombre: 'Técnico', ancho: 24 },
+  { nombre: 'Estado', ancho: 13 },
+  { nombre: 'Ubicación', ancho: 24 },
+  { nombre: 'Fecha devolución', tipo: 'fecha', ancho: 18 },
+  { nombre: 'Recibida por', ancho: 24 },
+  { nombre: 'Pendiente recepción', tipo: 'centro', ancho: 13 },
+]
 
 // ISO → valor de input datetime-local (YYYY-MM-DDTHH:mm en hora local).
 function aDatetimeLocal(valor) {
@@ -209,53 +244,70 @@ export default function Entregas({ modo = 'entregas' }) {
     }
   }
 
-  function exportarXlsx() {
+  async function exportarXlsx() {
     setExportError('')
     if (!rangoValido) {
       setExportError('Periodo inválido: la fecha "Desde" debe ser anterior o igual a la "Hasta".')
       return
     }
-    const filas = []
-    for (const entrega of entregasDelPeriodo) {
-      for (const d of entrega.detalles || []) {
-        filas.push({
-          'N° Entrega': entrega.id,
-          'Fecha entrega': formatearFecha(entrega.fechaEntrega),
-          'Entregada por': `${entrega.entregadoPor?.nombres || ''} ${entrega.entregadoPor?.apellidos || ''}`.trim(),
-          'Observación': entrega.observacion || '',
-          'N° OT': d.ordenTrabajo?.numeroOT ?? '',
-          'Tipo': d.ordenTrabajo?.tipoOT?.nombre || '',
-          'Categoría': d.ordenTrabajo?.categoria?.nombre || '',
-          'Cliente': d.ordenTrabajo?.apellidosNombre || '',
-          'Descripción': d.ordenTrabajo?.descripcion || '',
-          'Técnico': `${d.tecnico?.nombres || ''} ${d.tecnico?.apellidos || ''}`.trim(),
-          'Estado': d.ordenTrabajo?.estado?.nombre || '',
-          'Ubicación': d.ordenTrabajo?.ubicacion || '',
-          'Fecha devolución': formatearFecha(d.fechaDevolucion),
-          'Recibida por': d.recibidoPor
-            ? `${d.recibidoPor.nombres} ${d.recibidoPor.apellidos}`
-            : '',
-          'Pendiente recepción': d.recibible ? 'Sí' : 'No',
-        })
-      }
-    }
-    if (filas.length === 0) {
+    if (otExportar === 0) {
       setExportError('No hay OT para exportar en el período seleccionado.')
       return
     }
     try {
-      const wb = XLSX.utils.book_new()
-      const ws = XLSX.utils.json_to_sheet(filas)
-      ws['!cols'] = [
-        { wch: 11 }, { wch: 18 }, { wch: 24 }, { wch: 28 }, { wch: 9 },
-        { wch: 22 }, { wch: 13 }, { wch: 28 }, { wch: 30 }, { wch: 24 },
-        { wch: 13 }, { wch: 24 }, { wch: 18 }, { wch: 24 }, { wch: 13 },
-      ]
-      XLSX.utils.book_append_sheet(wb, ws, 'Entregas')
-      XLSX.writeFile(wb, `entregas_${exportDesde}_a_${exportHasta}.xlsx`)
+      const wb = await crearLibro()
+      const h = crearHoja(wb, 'Entregas', COLUMNAS_EXPORT)
+      encabezadoReporte(h, {
+        empresa: 'SIGOT',
+        detalle: 'Gestión de Órdenes de Trabajo',
+        titulo: 'Listado de entregas',
+        periodo: `${exportDesde.slice(8)}/${exportDesde.slice(5, 7)}/${exportDesde.slice(0, 4)} al ${exportHasta.slice(8)}/${exportHasta.slice(5, 7)}/${exportHasta.slice(0, 4)}`,
+      })
+      filaEncabezados(h)
+
+      // Una sección por entrega: banda con su fecha, sus OT y totales.
+      let total = 0
+      for (const entrega of entregasDelPeriodo) {
+        const detalles = entrega.detalles || []
+        const nombre = `Entrega #${entrega.id}`
+        bandaSeccion(
+          h,
+          `${nombre} · ${fechaCortaHora(entrega.fechaEntrega)} · ${detalles.length} OT`,
+        )
+        detalles.forEach((d, k) => {
+          filaDatos(
+            h,
+            [
+              entrega.id,
+              fechaDe(entrega.fechaEntrega),
+              `${entrega.entregadoPor?.nombres || ''} ${entrega.entregadoPor?.apellidos || ''}`.trim(),
+              entrega.observacion || '',
+              d.ordenTrabajo?.numeroOT ?? null,
+              d.ordenTrabajo?.tipoOT?.nombre || '',
+              d.ordenTrabajo?.categoria?.nombre || '',
+              d.ordenTrabajo?.apellidosNombre || '',
+              d.ordenTrabajo?.descripcion || '',
+              `${d.tecnico?.nombres || ''} ${d.tecnico?.apellidos || ''}`.trim(),
+              d.ordenTrabajo?.estado?.nombre || '',
+              d.ordenTrabajo?.ubicacion || '',
+              fechaDe(d.fechaDevolucion),
+              d.recibidoPor
+                ? `${d.recibidoPor.nombres} ${d.recibidoPor.apellidos}`
+                : '',
+              d.recibible ? 'Sí' : 'No',
+            ],
+            k,
+          )
+        })
+        filaTotales(h, `Total ${nombre}: ${detalles.length} OT`)
+        total += detalles.length
+      }
+      filaTotales(h, `TOTAL GENERAL: ${total} OT`, false)
+      cerrarHoja(h)
+      await descargarExcel(wb, `entregas_${exportDesde}_a_${exportHasta}.xlsx`)
       setExportModalAbierto(false)
       setMensajeOk(
-        `Exportadas ${filas.length} OT de ${entregasDelPeriodo.length} entrega(s) (${exportDesde} a ${exportHasta})`,
+        `Exportadas ${total} OT de ${entregasDelPeriodo.length} entrega(s) (${exportDesde} a ${exportHasta})`,
       )
     } catch (err) {
       setExportError(err.message || 'No se pudo generar el archivo')
