@@ -2,6 +2,7 @@ package com.ot.controller;
 
 import com.ot.model.*;
 import com.ot.repository.*;
+import com.ot.service.AlertaService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -28,6 +29,7 @@ public class EntregaController {
     private final ProgramacionDetalleRepository programacionDetalleRepository;
     private final AlertasOTRepository alertasOTRepository;
     private final AlertasDestinatariosRepository alertasDestinatariosRepository;
+    private final AlertaService alertaService;
 
     public EntregaController(EntregaRepository entregaRepository, EntregaDetalleRepository detalleRepository,
                              OrdenTrabajoRepository ordenRepository,
@@ -35,7 +37,8 @@ public class EntregaController {
                              HistorialOTRepository historialRepository,
                              ProgramacionDetalleRepository programacionDetalleRepository,
                              AlertasOTRepository alertasOTRepository,
-                             AlertasDestinatariosRepository alertasDestinatariosRepository) {
+                             AlertasDestinatariosRepository alertasDestinatariosRepository,
+                             AlertaService alertaService) {
         this.entregaRepository = entregaRepository;
         this.detalleRepository = detalleRepository;
         this.ordenRepository = ordenRepository;
@@ -45,6 +48,7 @@ public class EntregaController {
         this.programacionDetalleRepository = programacionDetalleRepository;
         this.alertasOTRepository = alertasOTRepository;
         this.alertasDestinatariosRepository = alertasDestinatariosRepository;
+        this.alertaService = alertaService;
     }
 
     @GetMapping
@@ -171,6 +175,8 @@ public class EntregaController {
                     ot.setUbicacion("Por entregar");
                     ot.setFechaInicioEstado(LocalDateTime.now());
                     ordenRepository.save(ot);
+                    alertaService.resolverAlertasPorCambioEstado(ot.getId(),
+                        "entrega eliminada: OT revertida a PROGRAMADO");
                     otRevertidas++;
                 }
             }
@@ -274,6 +280,8 @@ public class EntregaController {
             orden.setFechaInicioEstado(LocalDateTime.now());
             orden.setUbicacion("Con técnico " + tecnico.getNombres() + " " + tecnico.getApellidos());
             ordenRepository.save(orden);
+            alertaService.resolverAlertasPorCambioEstado(orden.getId(),
+                esReentrega ? "OT reentregada (DEVUELTO → ENTREGADO)" : "OT entregada (PROGRAMADO → ENTREGADO)");
 
             HistorialOT historial = new HistorialOT();
             historial.setOrdenTrabajo(orden);
@@ -407,6 +415,9 @@ public class EntregaController {
         historial.setObservacion(request.getObservacion());
         historialRepository.save(historial);
 
+        alertaService.resolverAlertasPorCambioEstado(orden.getId(),
+            "devolución solicitada por el técnico (ENTREGADO → DEVUELTO)");
+
         Map<String, String> response = new HashMap<>();
         response.put("mensaje", "Solicitud de devolución registrada");
         return ResponseEntity.ok(response);
@@ -535,6 +546,10 @@ public class EntregaController {
                 : "Ubicación: " + ubicacion.trim();
             historial.setObservacion(observacionHistorial);
             historialRepository.save(historial);
+
+            // La OT salió de ENTREGADO: termina su alerta de no recepción.
+            alertaService.resolverAlertasPorCambioEstado(orden.getId(),
+                "OT recibida (ENTREGADO → DEVUELTO)");
         }
 
         Map<String, String> response = new HashMap<>();

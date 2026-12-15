@@ -2,6 +2,7 @@ package com.ot.controller;
 
 import com.ot.model.*;
 import com.ot.repository.*;
+import com.ot.service.AlertaService;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -39,6 +40,7 @@ public class OrdenTrabajoController {
     private final AlertasOTRepository alertasOTRepository;
     private final AlertasDestinatariosRepository alertasDestinatariosRepository;
     private final ProgramacionDetalleRepository programacionDetalleRepository;
+    private final AlertaService alertaService;
 
     public OrdenTrabajoController(OrdenTrabajoRepository ordenRepository, TipoOTRepository tipoRepository,
                                   EstadoOTRepository estadoRepository, UsuarioRepository usuarioRepository,
@@ -47,7 +49,8 @@ public class OrdenTrabajoController {
                                   EntregaDetalleRepository entregaDetalleRepository,
                                   AlertasOTRepository alertasOTRepository,
                                   AlertasDestinatariosRepository alertasDestinatariosRepository,
-                                  ProgramacionDetalleRepository programacionDetalleRepository) {
+                                  ProgramacionDetalleRepository programacionDetalleRepository,
+                                  AlertaService alertaService) {
         this.ordenRepository = ordenRepository;
         this.tipoRepository = tipoRepository;
         this.estadoRepository = estadoRepository;
@@ -60,6 +63,7 @@ public class OrdenTrabajoController {
         this.alertasOTRepository = alertasOTRepository;
         this.alertasDestinatariosRepository = alertasDestinatariosRepository;
         this.programacionDetalleRepository = programacionDetalleRepository;
+        this.alertaService = alertaService;
     }
 
     @GetMapping
@@ -381,6 +385,9 @@ public class OrdenTrabajoController {
         historial.setObservacion(observacion != null && !observacion.isBlank()
             ? observacion.trim() : "OT programada para ejecución");
         historialRepository.save(historial);
+
+        alertaService.resolverAlertasPorCambioEstado(saved.getId(),
+            "OT reprogramada para ejecución (DEVUELTO → PROGRAMADO)");
 
         return ResponseEntity.ok(ordenRepository.findById(id).orElse(saved));
     }

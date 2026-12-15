@@ -7,6 +7,7 @@ function badgeAlerta(estado) {
   const clase =
     estado === 'PENDIENTE' ? 'badge-pendiente'
     : estado === 'ATENDIDA' ? 'badge-atendida'
+    : estado === 'RESUELTA' ? 'badge-resuelta'
     : 'badge-descartada'
   return <span className={`badge ${clase}`}>{estado}</span>
 }

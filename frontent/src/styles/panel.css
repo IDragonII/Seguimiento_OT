@@ -561,6 +561,12 @@
   color: #4a5568;
 }
 
+/* Resuelta automáticamente por el sistema (p. ej. al recibir la OT). */
+.alerta-resuelta {
+  background: #e7f2ff;
+  color: #1c6fb8;
+}
+
 .punto-alerta.alerta-pendiente {
   background: #e53e3e;
 }
@@ -571,6 +577,10 @@
 
 .punto-alerta.alerta-descartada {
   background: #a0aec0;
+}
+
+.punto-alerta.alerta-resuelta {
+  background: #3182ce;
 }
 
 .dropdown-perfil {

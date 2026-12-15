@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Eye, Pencil, PackageCheck, RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '../api/api'
+import { invalidarAlertas } from '../api/alertasCache'
 import {
   bandaSeccion,
   cerrarHoja,
@@ -434,6 +435,7 @@ export default function Entregas({ modo = 'entregas' }) {
         ),
       })
       setMensajeOk('Recepción confirmada correctamente')
+      invalidarAlertas()
       cerrarRecepcionModal()
       cargar()
     } catch (err) {

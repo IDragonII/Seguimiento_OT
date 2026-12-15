@@ -15,6 +15,8 @@ public interface AlertasOTRepository extends JpaRepository<AlertasOT, Long> {
     List<AlertasOT> findByOrdenTrabajoId(Long ordenTrabajoId);
     List<AlertasOT> findAllByOrderByFechaGeneracionDesc();
     List<AlertasOT> findByOrdenTrabajoIdAndEstadoIdAndEstadoAlerta(Long ordenTrabajoId, Long estadoId, String estadoAlerta);
+    List<AlertasOT> findByOrdenTrabajoIdAndEstadoAlerta(Long ordenTrabajoId, String estadoAlerta);
+    List<AlertasOT> findByEstadoAlerta(String estadoAlerta);
     List<AlertasOT> findByHistorialIdIn(List<Long> historialIds);
 
     // Borrado en cascada al eliminar una OT o una entrega (histórico).

@@ -45,6 +45,36 @@ public class AlertaService {
     }
 
     /**
+     * Resuelve automáticamente las alertas PENDIENTES de una OT cuando ésta
+     * sale del estado que las generó (recepción, devolución solicitada,
+     * entrega, eliminación de entrega, reprogramación): la condición que
+     * originó la alerta ya no se cumple. Se invoca desde cada transición
+     * de estado.
+     */
+    @Transactional
+    public void resolverAlertasPorCambioEstado(Long ordenTrabajoId, String motivo) {
+        List<AlertasOT> pendientes = alertaRepository
+                .findByOrdenTrabajoIdAndEstadoAlerta(ordenTrabajoId, "PENDIENTE");
+        if (pendientes.isEmpty()) {
+            return;
+        }
+        LocalDateTime ahora = LocalDateTime.now();
+        for (AlertasOT alerta : pendientes) {
+            resolver(alerta, motivo, ahora);
+        }
+    }
+
+    /** Marca una alerta como RESUELTA conservando su observación original. */
+    private void resolver(AlertasOT alerta, String motivo, LocalDateTime ahora) {
+        alerta.setEstadoAlerta("RESUELTA");
+        alerta.setFechaResolucion(ahora);
+        String original = alerta.getObservacion();
+        alerta.setObservacion((original != null && !original.isBlank() ? original + " · " : "")
+                + "Resuelta automáticamente: " + motivo);
+        alertaRepository.save(alerta);
+    }
+
+    /**
      * Tarea programada que se ejecuta cada hora para revisar OTs
      * que hayan superado el tiempo máximo configurado en su estado actual.
      * Solo tienen tiempo límite los estados con una configuración activa
@@ -54,6 +84,20 @@ public class AlertaService {
     @Scheduled(fixedRate = 3600000) // cada hora
     @Transactional
     public void revisarOTsVencidas() {
+        // Sanación: resuelve alertas PENDIENTES cuya OT ya no está en el
+        // estado que las generó (transición no enganchada o datos previos).
+        // La condición de la alerta dejó de cumplirse, así que termina sola.
+        LocalDateTime ahoraBarrido = LocalDateTime.now();
+        for (AlertasOT alerta : alertaRepository.findByEstadoAlerta("PENDIENTE")) {
+            OrdenTrabajo ot = alerta.getOrdenTrabajo();
+            EstadoOT estadoOrigen = alerta.getEstado();
+            if (ot == null || estadoOrigen == null || ot.getEstado() == null
+                    || !estadoOrigen.getId().equals(ot.getEstado().getId())) {
+                resolver(alerta, "la OT cambió de estado (salida de "
+                        + (estadoOrigen != null ? estadoOrigen.getNombre() : "su estado") + ")", ahoraBarrido);
+            }
+        }
+
         List<EstadoOT> estadosConTiempoLimite = configuracionTiemposOTRepository.findAll().stream()
                 .filter(c -> !Boolean.FALSE.equals(c.getActivo()))
                 .map(ConfiguracionTiemposOT::getEstado)

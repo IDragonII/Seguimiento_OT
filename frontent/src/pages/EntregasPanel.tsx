@@ -10,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { api } from '../api/api'
+import { invalidarAlertas } from '../api/alertasCache'
 import Modal from '../components/Modal'
 import { coloresDe } from '../components/panel/estadosOT'
 import PaginacionPanel from '../components/panel/PaginacionPanel'
@@ -688,6 +689,9 @@ function ModalRecepcion({
           sel.map((d) => [d, (ubics[d] || '').trim()])
         ),
       })
+      // La recepción resuelve las alertas de no recepción en el backend:
+      // se invalida el cache para que la campanita no espere los 60 s.
+      invalidarAlertas()
       onConfirmado()
     } catch (err) {
       setError((err as Error).message || 'No se pudo confirmar la recepción')

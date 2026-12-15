@@ -14,6 +14,7 @@ const ESTILOS_ESTADO = {
   PENDIENTE: 'alerta-pendiente',
   ATENDIDA: 'alerta-atendida',
   DESCARTADA: 'alerta-descartada',
+  RESUELTA: 'alerta-resuelta',
 }
 
 export default function ControlesPanel({ variante = 'panel' }) {
@@ -64,7 +65,13 @@ export default function ControlesPanel({ variante = 'panel' }) {
         className="sigot-campana"
         aria-label="Notificaciones"
         aria-expanded={menu === 'alertas'}
-        onClick={() => setMenu((m) => (m === 'alertas' ? null : 'alertas'))}
+        onClick={() => {
+          const abriendo = menu !== 'alertas'
+          setMenu(abriendo ? 'alertas' : null)
+          // Refresca al abrir: así el badge y la lista reflejan alertas
+          // resueltas o generadas recién (no esperan el TTL de 60 s).
+          if (abriendo) obtenerAlertas().then(setAlertas).catch(() => {})
+        }}
       >
         <Bell size={20} strokeWidth={1.8} aria-hidden="true" />
         {pendientes > 0 && <span className="sigot-badge">{pendientes}</span>}
